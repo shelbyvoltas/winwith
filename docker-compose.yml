@@ -20,6 +20,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+      start_period: 40s
 
   # ── Cloudflare Tunnel — exposes nginx to winvestwithdrawl.com ────
   # NOTE: Cloudflared runs on host system (not in Docker)
