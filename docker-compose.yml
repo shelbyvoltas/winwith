@@ -22,20 +22,19 @@ services:
       retries: 3
 
   # ── Cloudflare Tunnel — exposes nginx to winvestwithdrawl.com ────
-  # Paste your tunnel token into .env as CLOUDFLARE_TUNNEL_TOKEN
-  # Get token: Cloudflare Zero Trust → Networks → Tunnels → Create
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: winvest-cloudflared
-    restart: always
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
-    depends_on:
-      - nginx
-    networks:
-      - winvest-network
-    # Only start if token is set — if empty, container exits cleanly
-    profiles:
-      - tunnel
+  # NOTE: Cloudflared runs on host system (not in Docker)
+  # Service definition commented out to avoid conflicts
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   container_name: winvest-cloudflared
+  #   restart: always
+  #   command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+  #   depends_on:
+  #     - nginx
+  #   networks:
+  #     - winvest-network
+  #   profiles:
+  #     - tunnel
 
   # ── Tor SOCKS5 Proxy ─────────────────────────────────────────────
   tor:
