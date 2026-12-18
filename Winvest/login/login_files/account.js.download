@@ -1,0 +1,306 @@
+/* Winvest external script | build 20260926.2 */
+
+(function () {
+'use strict';
+window.ACPuzzleOptions = window.ACPuzzleOptions || { lang: 'en', size: '300x150' };
+function onReady(callback) {
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', callback, { once: true });
+else callback();
+}
+function copyInputValue(input) {
+if (!input) return Promise.reject(new Error('Copy target not found'));
+var value = String(input.value || input.textContent || '');
+if (navigator.clipboard && window.isSecureContext) {
+return navigator.clipboard.writeText(value);
+}
+return new Promise(function (resolve, reject) {
+try {
+if (typeof input.select === 'function') input.select();
+if (typeof input.setSelectionRange === 'function') input.setSelectionRange(0, value.length);
+if (document.execCommand('copy')) resolve(); else reject(new Error('Copy command failed'));
+} catch (error) { reject(error); }
+});
+}
+function initCopyControls() {
+document.querySelectorAll('[data-copy-target]').forEach(function (control) {
+if (control.dataset.wvCopyBound === '1') return;
+control.dataset.wvCopyBound = '1';
+control.addEventListener('click', function () {
+var target = document.getElementById(control.getAttribute('data-copy-target'));
+var original = control.textContent;
+copyInputValue(target).then(function () {
+control.textContent = 'Copied!';
+window.setTimeout(function () { control.textContent = original; }, 1500);
+}).catch(function () {});
+});
+});
+}
+function initTimestampFields() {
+var now = String(Date.now());
+document.querySelectorAll('input[name="time"], #tfa_time').forEach(function (input) {
+input.value = now;
+});
+}
+function validateTfaForm(form) {
+var code = form.querySelector('input[name="code"], input[name="tfa_code"]');
+if (!code) return true;
+var value = String(code.value || '').trim();
+if (!/^\d{6}$/.test(value)) {
+code.setCustomValidity('Enter the 6-digit authentication code.');
+if (typeof code.reportValidity === 'function') code.reportValidity();
+code.focus();
+return false;
+}
+code.setCustomValidity('');
+return true;
+}
+function initTfaValidation() {
+document.querySelectorAll('[data-wv-tfa-form]').forEach(function (form) {
+form.addEventListener('submit', function (event) {
+if (!validateTfaForm(form)) event.preventDefault();
+});
+var code = form.querySelector('input[name="code"], input[name="tfa_code"]');
+if (code) {
+code.setAttribute('inputmode', 'numeric');
+code.addEventListener('input', function () {
+code.value = code.value.replace(/\D+/g, '').slice(0, 6);
+code.setCustomValidity('');
+});
+}
+});
+}
+function initNavigationControls() {
+document.querySelectorAll('[data-navigate]').forEach(function (control) {
+control.addEventListener('click', function () {
+var href = control.getAttribute('data-navigate');
+if (href && href.charAt(0) !== '#') window.location.href = href;
+});
+});
+}
+function initConfirmationLinks() {
+document.querySelectorAll('[data-confirm]').forEach(function (link) {
+link.addEventListener('click', function (event) {
+var message = link.getAttribute('data-confirm') || 'Are you sure?';
+if (!window.confirm(message)) event.preventDefault();
+});
+});
+}
+function initSafeExternalLinks() {
+document.querySelectorAll('[data-external-url]').forEach(function (link) {
+link.addEventListener('click', function (event) {
+event.preventDefault();
+var raw = link.getAttribute('data-external-url') || '';
+try {
+var url = new URL(raw, window.location.origin);
+if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+window.open(url.href, '_blank', 'noopener,noreferrer');
+} catch (error) {}
+});
+});
+}
+function initHistoryPagination() {
+document.addEventListener('click', function (event) {
+var link = event.target.closest('a[href^="#page-"]');
+if (!link) return;
+var page = parseInt((link.getAttribute('href') || '').replace('#page-', ''), 10);
+var form = document.forms.opts;
+if (!form || !form.elements.page || !Number.isFinite(page) || page < 1) return;
+event.preventDefault();
+form.elements.page.value = String(page);
+form.submit();
+});
+}
+function initAutoSubmitSelects() {
+document.querySelectorAll('select[data-auto-submit]').forEach(function (select) {
+select.addEventListener('change', function () {
+if (select.form) select.form.submit();
+});
+});
+}
+function initAccountEditValidation() {
+var form = document.forms.editform;
+if (!form) return;
+form.addEventListener('submit', function (event) {
+var fields = Array.prototype.slice.call(form.elements || []);
+for (var i = 0; i < fields.length; i++) {
+var field = fields[i];
+if (!field.name || !/^pay_account/.test(field.name) || !String(field.value || '').trim()) continue;
+var method = field.getAttribute('data-validate') || '';
+var notice = field.getAttribute('data-validate-notice') || 'the required format';
+var valid = true;
+if (method === 'regexp') {
+try { valid = new RegExp(field.getAttribute('data-validate-rule') || '').test(field.value); }
+catch (error) { valid = false; }
+} else if (method === 'email') {
+valid = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,63}$/.test(field.value);
+}
+if (!valid) {
+event.preventDefault();
+window.alert('Invalid account format. Expected ' + notice);
+field.focus();
+return;
+}
+}
+});
+}
+function initReferralBanners() {
+var tabsContainer = document.getElementById('tabs-container');
+var contentContainer = document.getElementById('content-container');
+var bannerSizeText = document.getElementById('banner-size');
+var bannerImage = document.getElementById('banner-image');
+var bannerLink = document.getElementById('banner-link');
+var bannerCode = document.getElementById('banner-code');
+if (!tabsContainer || !contentContainer || !bannerSizeText || !bannerImage || !bannerLink || !bannerCode) return;
+var tabs = Array.prototype.slice.call(tabsContainer.querySelectorAll('.tab'));
+if (!tabs.length) return;
+var preloadedBannerUrls = Object.create(null);
+function preloadTab(tab) {
+if (!tab) return;
+var url = tab.dataset.link || '';
+if (!url || preloadedBannerUrls[url]) return;
+preloadedBannerUrls[url] = true;
+var image = new Image();
+image.decoding = 'async';
+try { image.fetchPriority = 'low'; } catch (error) {}
+image.src = url;
+}
+function render(tab) {
+if (!tab) return;
+tabs.forEach(function (item) { item.classList.toggle('active', item === tab); });
+var size = tab.dataset.size || '0x0';
+var dimensions = size.split('x').map(function (n) { return parseInt(n, 10) || 0; });
+var imageUrl = tab.dataset.link || '';
+var referralUrl = tab.dataset.smartyLink || '';
+bannerSizeText.textContent = dimensions[0] + 'x' + dimensions[1];
+bannerImage.width = dimensions[0]; bannerImage.height = dimensions[1]; bannerImage.src = imageUrl;
+bannerLink.href = referralUrl;
+bannerCode.textContent = '<a href="' + referralUrl + '" target="_blank" rel="noopener noreferrer"><img src="' + imageUrl + '" alt="Winvest — Bitcoin investment" width="' + dimensions[0] + '" height="' + dimensions[1] + '" loading="eager" decoding="async" fetchpriority="high"></a>';
+contentContainer.classList.add('visible');
+}
+tabsContainer.addEventListener('pointerover', function (event) {
+var tab = event.target.closest('.tab');
+if (tab) preloadTab(tab);
+});
+tabsContainer.addEventListener('focusin', function (event) {
+var tab = event.target.closest('.tab');
+if (tab) preloadTab(tab);
+});
+tabsContainer.addEventListener('click', function (event) {
+var tab = event.target.closest('.tab');
+if (tab) render(tab);
+});
+render(tabs.find(function (tab) { return tab.classList.contains('active'); }) || tabs[0]);
+}
+function initializeSupportFormReset(supportForm){if(! supportForm || supportForm.dataset.wvSupportResetBound === '1')return;supportForm.dataset.wvSupportResetBound = '1';supportForm.addEventListener('reset',function(event){window.setTimeout(function(){if(event.defaultPrevented)return;supportForm.querySelectorAll('input, textarea, select').forEach(function(control){control.classList.remove('invalid');control.classList.toggle('filled',String(control.value || '').trim()!== '');control.setAttribute('aria-invalid','false');});supportForm.querySelectorAll('.error-text').forEach(function(error){error.setAttribute('aria-hidden','true');});},0);});}function initializeSupportCopyControls(copyFeedback){var supportRoot = document.querySelector('.support')|| document;var latestCopySequence = 0;supportRoot.querySelectorAll('[data-winvest-support-copy], .info-item.clickable[data-copy]').forEach(function(control){if(control.dataset.wvInfoCopyBound === '1')return;control.dataset.wvInfoCopyBound = '1';var feedbackResetTimer = null;var isCopyPending = false;control.addEventListener('click',function(){if(isCopyPending)return;var requestSequence = ++ latestCopySequence;var label = control.getAttribute('data-copy-label')|| 'Information';var copyValue = control.getAttribute('data-copy')|| '';if(feedbackResetTimer !== null){window.clearTimeout(feedbackResetTimer);feedbackResetTimer = null;}control.classList.remove('is-copied');if(copyFeedback)copyFeedback.textContent = '';if(! navigator.clipboard || ! window.isSecureContext || ! copyValue){if(copyFeedback)copyFeedback.textContent = 'Automatic copying is unavailable. Select the visible text to copy it.';return;}isCopyPending = true;control.setAttribute('aria-busy','true');if(copyFeedback)copyFeedback.textContent = 'Copying ' + label.toLowerCase()+ '…';function completeCopy(succeeded){isCopyPending = false;control.removeAttribute('aria-busy');if(requestSequence !== latestCopySequence)return;if(succeeded){control.classList.add('is-copied');if(copyFeedback)copyFeedback.textContent = label + ' copied.';feedbackResetTimer = window.setTimeout(function(){control.classList.remove('is-copied');feedbackResetTimer = null;},1500);}else if(copyFeedback){copyFeedback.textContent = 'Copying was not permitted. Select the visible text to copy it.';}}try{var clipboardResult = navigator.clipboard.writeText(copyValue);Promise.resolve(clipboardResult).then(function(){completeCopy(true);},function(){completeCopy(false);});}catch(copyError){completeCopy(false);}});if(control.tagName !== 'BUTTON')control.addEventListener('keydown',function(event){if(! event.repeat &&(event.key === 'Enter' || event.key === ' ')){event.preventDefault();control.click();}});});}function initSupportCenter(){var copyFeedback = document.getElementById('wv-support-copy-status');if(! copyFeedback && ! document.querySelector('.support, .help-tab, #topic'))return;initializeSupportFormReset(document.getElementById('support-form'));initializeSupportCopyControls(copyFeedback);document.querySelectorAll('.accordion .acc-item:not(details) .acc-header').forEach(function(header){if(header.dataset.wvSupportAccordionBound === '1')return;header.dataset.wvSupportAccordionBound = '1';var item = header.parentElement;var accordion = item ? item.parentElement : null;if(! item || ! accordion)return;function setOpen(target,open){target.classList.toggle('open',open);var trigger = target.querySelector('.acc-header');var content = target.querySelector('.acc-content');if(trigger)trigger.setAttribute('aria-expanded',open ? 'true' : 'false');if(content)content.hidden = ! open;}setOpen(item,item.classList.contains('open'));header.addEventListener('click',function(){var open = ! item.classList.contains('open');accordion.querySelectorAll('.acc-item').forEach(function(sibling){setOpen(sibling,sibling === item && open);});});});var tabs = Array.prototype.slice.call(document.querySelectorAll('.help-tab'));function selectHelp(key){tabs.forEach(function(tab){tab.classList.toggle('active',tab.getAttribute('data-help')=== key);});var deposits = document.getElementById('help-deposits');var withdrawals = document.getElementById('help-withdrawals');if(deposits)deposits.hidden = key !== 'deposits';if(withdrawals)withdrawals.hidden = key !== 'withdrawals';}tabs.forEach(function(tab){tab.addEventListener('click',function(){selectHelp(tab.getAttribute('data-help')|| 'deposits');});});var topic = document.getElementById('topic');if(topic)topic.addEventListener('change',function(){var value = topic.value.toLowerCase();if(value.indexOf('withdraw')!== - 1)selectHelp('withdrawals');else if(value.indexOf('deposit')!== - 1 || value.indexOf('bitcoin')!== - 1)selectHelp('deposits');});var year = document.getElementById('year');if(year)year.textContent = String(new Date().getFullYear());}
+function initDepositPlanner() {
+var form = document.forms.spendform;
+if (!form) return;
+var compoundBlock = document.getElementById('coumpond_block');
+var compoundSelect = document.getElementById('compound_percents');
+function selectedPlanId() {
+var inputs = form.querySelectorAll('[name="h_id"]');
+if (!inputs.length) return '';
+if (inputs.length === 1) return inputs[0].value;
+for (var i = 0; i < inputs.length; i++) if (inputs[i].checked) return inputs[i].value;
+return '';
+}
+function updateCompound() {
+if (!compoundBlock || !compoundSelect) return;
+var id = selectedPlanId();
+var source = document.querySelector('[data-plan-compound="' + CSS.escape(String(id)) + '"]');
+compoundSelect.replaceChildren();
+var values = [];
+if (source) {
+var rawValues = source.getAttribute('data-values') || '';
+try {
+var parsedValues = JSON.parse(rawValues);
+if (Array.isArray(parsedValues)) values = parsedValues.map(String);
+} catch (error) {
+values = rawValues.split(',').filter(Boolean);
+}
+}
+compoundBlock.hidden = values.length === 0;
+values.forEach(function (value) { compoundSelect.add(new Option(value, value)); });
+}
+form.querySelectorAll('[name="h_id"]').forEach(function (input) { input.addEventListener('change', updateCompound); });
+updateCompound();
+}
+function initRecaptcha() {
+var config = document.getElementById('winvestRecaptchaConfig');
+if (!config || typeof window.grecaptcha === 'undefined') return;
+var key = config.getAttribute('data-site-key') || '';
+var action = config.getAttribute('data-action') || 'submit';
+if (!key) return;
+window.grecaptcha.ready(function () {
+window.grecaptcha.execute(key, { action: action }).then(function (token) {
+var input = document.getElementById('g-recaptcha'); if (input) input.value = token;
+});
+});
+}
+function initCertificate() {
+var config = document.getElementById('winvestCertificateConfig');
+var canvas = document.getElementById('certCanvas');
+var imageElement = document.getElementById('certImage');
+if (!config || !canvas || !imageElement) return;
+var context = canvas.getContext('2d');
+var downloadButton = document.getElementById('downloadBtn');
+var width = 1800, height = 1300, blob = null, previewUrl = null;
+function value(name) { return config.getAttribute('data-' + name) || ''; }
+function drawText(text, x, y, options) {
+options = options || {}; context.save();
+if ('fontKerning' in context) context.fontKerning = 'normal';
+context.font = options.font || '400 18px "Montserrat"';
+context.fillStyle = options.color || '#1a5358'; context.textAlign = options.align || 'left'; context.textBaseline = 'alphabetic';
+context.fillText(text, x, y); context.restore();
+}
+function loadImage(src) { return new Promise(function (resolve, reject) { var img = new Image(); img.onload=function(){resolve(img);}; img.onerror=reject; img.src=src; }); }
+function waitForFonts() {
+if (!document.fonts || !document.fonts.load) return Promise.resolve();
+var faces=['700 52px "Montserrat"','700 36px "Montserrat"','900 60px "Cinzel"','700 40px "Montserrat"','500 40px "Montserrat"','400 40px "Montserrat"','400 140px "Great Vibes"','400 100px "Great Vibes"'];
+return Promise.allSettled(faces.map(function(face){return document.fonts.load(face,'A');}));
+}
+function finalize(result) {
+blob=result; if(previewUrl) URL.revokeObjectURL(previewUrl); previewUrl=URL.createObjectURL(result); imageElement.src=previewUrl;
+imageElement.classList.add('is-visible'); canvas.classList.add('wv-hidden');
+}
+function render() {
+return Promise.all([loadImage(value('background') || '/images/share-certificate-background.webp'),waitForFonts()]).then(function (results) {
+var bg=results[0], teal='#1a5358', white='#fff'; context.clearRect(0,0,width,height); context.drawImage(bg,0,0,width,height);
+drawText(value('date-short'),255,275,{font:'700 52px "Montserrat"',color:teal,align:'left'});
+drawText(value('year'),width-285,275,{font:'700 52px "Montserrat"',color:teal,align:'right'});
+drawText('SHARE CERTIFICATE',width/2,425,{font:'900 54px "Cinzel"',color:white,align:'center'});
+drawText('Certificate No: '+value('number'),width/2,520,{font:'700 40px "Montserrat"',color:teal,align:'center'});
+var lines=['This certifies that holder ID '+value('user-id')+' is the registered holder of',value('shares')+' shares of WINCD, each with a par value of one USD (US$1.00).','These shares are freely transferable by the holder, or by a duly authorized','attorney, in accordance with the agreed-upon conditions of investment.','Issued under the authority of Wealth Invest Corp on '+value('issued-date')+'.'];
+var y=580; lines.forEach(function(line){drawText(line,width/2,y,{font:'500 40px "Montserrat"',color:teal,align:'center'});y+=40;});
+drawText(value('name'),width/2,880,{font:'400 140px "Great Vibes"',color:teal,align:'center'});
+drawText('Julian Miller',230,1020,{font:'400 100px "Great Vibes"',color:teal,align:'left'}); drawText('Chief Executive Officer',265,1090,{font:'400 36px "Montserrat"',color:teal,align:'left'});
+drawText('Daniel Floyd',width-230,1020,{font:'400 100px "Great Vibes"',color:teal,align:'right'}); drawText('Chief Investment Officer',width-265,1090,{font:'400 36px "Montserrat"',color:teal,align:'right'});
+if (canvas.toBlob) canvas.toBlob(finalize,'image/png');
+}).catch(function () {});
+}
+if(downloadButton) downloadButton.addEventListener('click',function(){if(!blob)return;var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Winvest-Share-Certificate.png';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},500);});
+imageElement.addEventListener('contextmenu',function(event){event.preventDefault();});
+window.addEventListener('beforeunload',function(){if(previewUrl)URL.revokeObjectURL(previewUrl);});
+window.addEventListener('load',render,{once:true});
+}
+onReady(function () {
+initCopyControls();
+initTimestampFields();
+initTfaValidation();
+initNavigationControls();
+initConfirmationLinks();
+initSafeExternalLinks();
+initAutoSubmitSelects();
+initHistoryPagination();
+initAccountEditValidation();
+initReferralBanners();
+initSupportCenter();
+initDepositPlanner();
+initRecaptcha();
+initCertificate();
+});
+window.WinvestAccount = Object.assign(window.WinvestAccount || {}, {
+copyInputValue: copyInputValue,
+validateTfaForm: validateTfaForm
+});
+})();

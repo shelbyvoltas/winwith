@@ -1,0 +1,1337 @@
+/* Winvest external script | build 20260926.2 */
+
+(function () {
+'use strict';
+var numberFormatter0 = new Intl.NumberFormat('en-US', {
+maximumFractionDigits: 0
+});
+function parseNumber(value) {
+var raw = String(value == null ? '' : value).trim();
+if (raw === '') return NaN;
+if (/[-+\u2212\uFE63\uFF0D]/.test(raw) || /\s/.test(raw)) return NaN;
+var compact = raw.replace(/^[$€£¥]/, '');
+if (/[$€£¥.]/.test(compact) || compact === '' || !/^[0-9,]+$/.test(compact)) return NaN;
+compact = compact.replace(/,/g, '');
+if (!/^\d+$/.test(compact)) return NaN;
+var number = Number(compact);
+if (!Number.isSafeInteger(number) || number < 0) return NaN;
+return number;
+}
+function integerDigitLimit(input) {
+if (!input || typeof input.getAttribute !== 'function') return 0;
+var parsed = parseInt(input.getAttribute('data-max-integer-digits') || '0', 10);
+return Number.isFinite(parsed) && parsed > 0 && parsed <= 15 ? parsed : 0;
+}
+function integerDigitCount(value) {
+var raw = String(value == null ? '' : value).trim().replace(/^[$€£¥]/, '');
+var decimalIndex = raw.indexOf('.');
+var integerPart = decimalIndex === -1 ? raw : raw.slice(0, decimalIndex);
+var digits = integerPart.match(/\d/g);
+return digits ? digits.length : 0;
+}
+function integerDigitMaximum(input) {
+var limit = integerDigitLimit(input);
+return limit > 0 ? Math.pow(10, limit) - 1 : NaN;
+}
+function inputValueAfterInsertion(input, insertedText) {
+var value = String(input && input.value != null ? input.value : '');
+var start = input && typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+var end = input && typeof input.selectionEnd === 'number' ? input.selectionEnd : start;
+return value.slice(0, start) + String(insertedText == null ? '' : insertedText) + value.slice(end);
+}
+function numericInputCandidateIsAllowed(input, value) {
+var raw = String(value == null ? '' : value);
+if (!/^[0-9,]*$/.test(raw)) return false;
+var limit = integerDigitLimit(input);
+return limit <= 0 || integerDigitCount(raw) <= limit;
+}
+function initNumericInputLimits() {
+var inputs = Array.prototype.slice.call(document.querySelectorAll('input[data-max-integer-digits]'));
+inputs.forEach(function (input) {
+if (input.dataset.wvDigitLimitInitialized === '1') return;
+input.dataset.wvDigitLimitInitialized = '1';
+var lastValidValue = numericInputCandidateIsAllowed(input, input.value) ? String(input.value || '') : '';
+function blockInsertion(text, event) {
+if (!numericInputCandidateIsAllowed(input, inputValueAfterInsertion(input, text))) {
+event.preventDefault();
+return true;
+}
+return false;
+}
+function selectEntireValue() {
+if (input.disabled || input.readOnly || typeof input.select !== 'function') return;
+try { input.select(); } catch (error) { }
+}
+input.addEventListener('focus', function () {
+var compact = String(input.value || '').replace(/,/g, '');
+if (/^\d*$/.test(compact)) {
+if (compact !== input.value) input.value = compact;
+lastValidValue = compact;
+}
+selectEntireValue();
+});
+input.addEventListener('click', selectEntireValue);
+input.addEventListener('beforeinput', function (event) {
+if (input.disabled || input.readOnly || event.isComposing) return;
+var inputType = String(event.inputType || '');
+if (inputType.indexOf('delete') === 0
+|| inputType === 'historyUndo'
+|| inputType === 'historyRedo'
+|| event.data == null) {
+return;
+}
+blockInsertion(event.data, event);
+});
+input.addEventListener('keydown', function (event) {
+if (input.disabled || input.readOnly || event.defaultPrevented
+|| event.ctrlKey || event.metaKey || event.altKey
+|| typeof event.key !== 'string') {
+return;
+}
+if (/^[0-9,.]$/.test(event.key)) {
+blockInsertion(event.key, event);
+}
+});
+input.addEventListener('paste', function (event) {
+if (input.disabled || input.readOnly || !event.clipboardData) return;
+blockInsertion(event.clipboardData.getData('text'), event);
+});
+input.addEventListener('drop', function (event) {
+if (input.disabled || input.readOnly || !event.dataTransfer) return;
+blockInsertion(event.dataTransfer.getData('text'), event);
+});
+input.addEventListener('input', function () {
+if (numericInputCandidateIsAllowed(input, input.value)) {
+lastValidValue = String(input.value || '');
+return;
+}
+var limit = integerDigitLimit(input);
+var currentText = String(input.value || '');
+var currentDigits = integerDigitCount(currentText);
+var previousDigits = integerDigitCount(lastValidValue);
+if (limit > 0 && previousDigits > limit && currentDigits < previousDigits
+&& /^[0-9,]*$/.test(currentText)) {
+lastValidValue = currentText;
+return;
+}
+var caret = typeof input.selectionStart === 'number' ? input.selectionStart : lastValidValue.length;
+input.value = lastValidValue;
+if (typeof input.setSelectionRange === 'function') {
+var restoredCaret = Math.min(caret, lastValidValue.length);
+try { input.setSelectionRange(restoredCaret, restoredCaret); } catch (error) { }
+}
+});
+});
+}
+function formatWhole(value) {
+value = Number(value);
+return Number.isFinite(value) ? numberFormatter0.format(Math.ceil(value)) : '0';
+}
+function formatMoney(value) {
+value = Number(value);
+return Number.isFinite(value) ? numberFormatter0.format(Math.ceil(value)) : '0';
+}
+function formatMoneyFlexible(value) {
+value = Number(value);
+return Number.isFinite(value) ? numberFormatter0.format(Math.ceil(value)) : '0';
+}
+function clamp(value, minimum, maximum) {
+value = Number.isFinite(value) ? value : 0;
+if (Number.isFinite(minimum)) value = Math.max(minimum, value);
+if (Number.isFinite(maximum) && maximum > 0) value = Math.min(maximum, value);
+return value;
+}
+function snapToStep(value, step) {
+if (!Number.isFinite(step) || step <= 1) return Math.floor(value);
+return Math.floor(value / step) * step;
+}
+function initializeNativeHeaderDisclosures(){var disclosureElements = document.querySelectorAll('details.winvest-header-dropdown');if(! disclosureElements.length || document.documentElement.dataset.winvestHeaderDisclosuresReady === '1')return;document.documentElement.dataset.winvestHeaderDisclosuresReady = '1';var disclosures = Array.prototype.map.call(disclosureElements,function(element){return{element : element,summary : element.querySelector('summary')};});function closeDisclosuresOutside(target,closeOnLink){var isLink = closeOnLink && target instanceof Element && ! ! target.closest('a');disclosures.forEach(function(disclosure){if(disclosure.element.open &&(! disclosure.element.contains(target)|| isLink)){disclosure.element.open = false;}});}document.addEventListener('click',function(event){closeDisclosuresOutside(event.target,true);});document.addEventListener('focusin',function(event){closeDisclosuresOutside(event.target,false);});document.addEventListener('keydown',function(event){if(event.key !== 'Escape')return;disclosures.forEach(function(disclosure){if(! disclosure.element.open)return;var containsFocus = disclosure.element.contains(document.activeElement);disclosure.element.open = false;if(containsFocus && disclosure.summary){event.preventDefault();disclosure.summary.focus();}});});}function initHeaderDropdowns(){initializeNativeHeaderDisclosures();var dropdowns = Array.prototype.slice.call(document.querySelectorAll('.dropdown:not(details)'));if(! dropdowns.length)return;function setOpen(dropdown,open){var button = dropdown.querySelector('.dropdown-button');var menu = dropdown.querySelector('.dropdown-content');if(! button || ! menu)return;button.classList.toggle('dropdown-active',open);button.setAttribute('aria-expanded',open ? 'true' : 'false');menu.classList.toggle('is-open',open);menu.setAttribute('aria-hidden',open ? 'false' : 'true');}function closeAll(except){dropdowns.forEach(function(dropdown){if(dropdown !== except)setOpen(dropdown,false);});}dropdowns.forEach(function(dropdown){var button = dropdown.querySelector('.dropdown-button');var menu = dropdown.querySelector('.dropdown-content');if(! button || ! menu || dropdown.dataset.wvInitialized === '1')return;dropdown.dataset.wvInitialized = '1';button.setAttribute('type','button');button.setAttribute('aria-haspopup','true');button.setAttribute('aria-expanded','false');menu.setAttribute('aria-hidden','true');var links = Array.prototype.slice.call(menu.querySelectorAll('a'));button.addEventListener('click',function(event){event.stopPropagation();var open = button.getAttribute('aria-expanded')=== 'true';closeAll(dropdown);setOpen(dropdown,! open);if(! open && links.length && event.detail === 0)links[0].focus();});dropdown.addEventListener('keydown',function(event){var activeIndex = links.indexOf(document.activeElement);if(event.key === 'Escape'){event.preventDefault();setOpen(dropdown,false);button.focus();}else if(event.key === 'ArrowDown' && links.length){event.preventDefault();setOpen(dropdown,true);links[activeIndex < 0 ? 0 :(activeIndex + 1)% links.length].focus();}else if(event.key === 'ArrowUp' && links.length){event.preventDefault();setOpen(dropdown,true);links[activeIndex < 0 ? links.length - 1 :(activeIndex - 1 + links.length)% links.length].focus();}else if(event.key === 'Home' && links.length){event.preventDefault();links[0].focus();}else if(event.key === 'End' && links.length){event.preventDefault();links[links.length - 1].focus();}});menu.addEventListener('click',function(event){if(event.target.closest('a'))setOpen(dropdown,false);event.stopPropagation();});dropdown.addEventListener('focusout',function(){window.setTimeout(function(){if(! dropdown.contains(document.activeElement))setOpen(dropdown,false);},0);});});if(document.documentElement.dataset.wvDropdownDocument !== '1'){document.documentElement.dataset.wvDropdownDocument = '1';document.addEventListener('click',function(){document.querySelectorAll('.dropdown:not(details)').forEach(function(dropdown){var button = dropdown.querySelector('.dropdown-button');var menu = dropdown.querySelector('.dropdown-content');if(! button || ! menu)return;button.classList.remove('dropdown-active');button.setAttribute('aria-expanded','false');menu.classList.remove('is-open');menu.setAttribute('aria-hidden','true');});});}}
+function relativeTime(timestamp, suffix) {
+var seconds = Math.floor(Date.now() / 1000) - timestamp;
+if (seconds < 0) return 'Not started yet';
+var value;
+var unit;
+if (seconds < 60) {
+value = seconds;
+unit = 'second';
+} else if (seconds < 3600) {
+value = Math.floor(seconds / 60);
+unit = 'minute';
+} else if (seconds < 86400) {
+value = Math.floor(seconds / 3600);
+unit = 'hour';
+} else {
+value = Math.floor(seconds / 86400);
+unit = 'day';
+}
+return value + ' ' + unit + (value === 1 ? '' : 's') + (suffix ? ' ago' : '');
+}
+function elapsedTime(timestamp) {
+var total = Math.floor(Date.now() / 1000) - timestamp;
+if (total < 0) return 'Not started yet';
+var units = [
+['day', 86400],
+['hour', 3600],
+['minute', 60],
+['second', 1]
+];
+var parts = [];
+units.forEach(function (entry) {
+if (parts.length >= 2) return;
+var value = Math.floor(total / entry[1]);
+if (value > 0 || (entry[0] === 'second' && parts.length === 0)) {
+parts.push(value + ' ' + entry[0] + (value === 1 ? '' : 's'));
+total -= value * entry[1];
+}
+});
+return parts.join(' ');
+}
+var relativeTimesInitialized = false;
+var relativeTimesTimerId = 0;
+function updateRelativeTimesOnce() {
+document.querySelectorAll('.countup[data-duration]').forEach(function (element) {
+var timestamp = parseInt(element.getAttribute('data-duration') || '0', 10);
+if (timestamp > 0) {
+var nextElapsed = elapsedTime(timestamp);
+if (element.textContent !== nextElapsed) element.textContent = nextElapsed;
+}
+});
+document.querySelectorAll('.time-ago[data-timestamp]').forEach(function (element) {
+var timestamp = parseInt(element.getAttribute('data-timestamp') || '0', 10);
+if (timestamp > 0) {
+var nextRelative = relativeTime(timestamp, true);
+if (element.textContent !== nextRelative) element.textContent = nextRelative;
+}
+});
+}
+function initRelativeTimes() {
+if (relativeTimesInitialized) {
+updateRelativeTimesOnce();
+return;
+}
+if (!document.querySelector('.countup[data-duration], .time-ago[data-timestamp]')) return;
+relativeTimesInitialized = true;
+function schedule() {
+if (relativeTimesTimerId) window.clearTimeout(relativeTimesTimerId);
+relativeTimesTimerId = null;
+if (document.hidden) return;
+var delay = Math.max(250, 1010 - (Date.now() % 1000));
+relativeTimesTimerId = window.setTimeout(function tick() {
+if (!document.hidden) updateRelativeTimesOnce();
+schedule();
+}, delay);
+}
+document.addEventListener('visibilitychange', function () {
+if (!document.hidden) updateRelativeTimesOnce();
+schedule();
+});
+updateRelativeTimesOnce();
+schedule();
+}
+var lastReviewModalTrigger = null;
+function resolveReviewModalElements() {
+var modal = document.getElementById('wvReviewModal') || document.getElementById('myModal');
+var body = document.getElementById('wvReviewModalContent') || document.getElementById('modalReviewContent');
+if (!body && modal) body = modal.querySelector('[data-review-modal-content], .modal-review-content');
+var closeButton = modal
+? modal.querySelector('.modal-close, #wvReviewModalClose, [data-review-modal-close], .close')
+: null;
+return { modal: modal, body: body, closeButton: closeButton };
+}
+function reviewModalIsOpen(modal) {
+return !!modal && modal.classList.contains('is-open') && modal.getAttribute('aria-hidden') !== 'true';
+}
+function reviewModalFocusable(modal) {
+return Array.prototype.slice.call(modal.querySelectorAll(
+'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+));
+}
+function closeReviewModal() {
+var modal = resolveReviewModalElements().modal;
+if (!reviewModalIsOpen(modal)) return;
+modal.classList.remove('is-open');
+modal.setAttribute('aria-hidden', 'true');
+document.body.classList.remove('wv-modal-open');
+if (lastReviewModalTrigger && typeof lastReviewModalTrigger.focus === 'function') {
+lastReviewModalTrigger.focus();
+}
+lastReviewModalTrigger = null;
+}
+function openReviewModal(name, country, initials, timestamp, stars, ratingValue, title, comment) {
+var elements = resolveReviewModalElements();
+var modal = elements.modal;
+var body = elements.body;
+if (!modal || !body) return;
+while (body.firstChild) body.removeChild(body.firstChild);
+var card = document.createElement('div');
+card.className = 'review-card';
+var header = document.createElement('div');
+header.className = 'review-header';
+var avatar = document.createElement('div');
+avatar.className = 'avatar';
+var flag = document.createElement('img');
+var code = /^[a-z]{2}$/i.test(String(initials || '')) ? String(initials).toLowerCase() : 'us';
+flag.src = '/images/flags/' + code + '.svg';
+flag.alt = '';
+flag.setAttribute('aria-hidden', 'true');
+flag.width = 40;
+flag.height = 30;
+avatar.appendChild(flag);
+var nameElement = document.createElement('div');
+nameElement.className = 'review-name';
+nameElement.textContent = String(name || 'Investor');
+header.appendChild(avatar);
+header.appendChild(nameElement);
+card.appendChild(header);
+var rating = document.createElement('div');
+rating.className = 'stars';
+rating.textContent = String(stars || '').replace(/<[^>]*>/g, '');
+var numericRating = Number(ratingValue);
+if (Number.isFinite(numericRating)) {
+rating.setAttribute('aria-label', numericRating.toFixed(1) + ' out of 5 stars');
+rating.setAttribute('title', numericRating.toFixed(1) + ' out of 5 stars');
+}
+card.appendChild(rating);
+var titleElement = document.createElement('div');
+titleElement.className = 'testimonial-title';
+titleElement.textContent = String(title || '');
+card.appendChild(titleElement);
+var commentElement = document.createElement('div');
+commentElement.className = 'review-content';
+commentElement.textContent = String(comment || '');
+card.appendChild(commentElement);
+var timeElement = document.createElement('div');
+timeElement.className = 'time-ago';
+var time = parseInt(timestamp || '0', 10);
+timeElement.textContent = time > 0 ? relativeTime(time, true) : 'N/A';
+card.appendChild(timeElement);
+body.appendChild(card);
+lastReviewModalTrigger = document.activeElement;
+modal.classList.add('is-open');
+modal.setAttribute('aria-hidden', 'false');
+modal.setAttribute('role', 'dialog');
+modal.setAttribute('aria-modal', 'true');
+if (!modal.getAttribute('aria-label') && !modal.getAttribute('aria-labelledby')) {
+modal.setAttribute('aria-label', 'Investor review');
+}
+document.body.classList.add('wv-modal-open');
+var focusable = reviewModalFocusable(modal);
+if (focusable.length) focusable[0].focus();
+else {
+modal.setAttribute('tabindex', '-1');
+modal.focus();
+}
+}
+function initReviewModals() {
+var modalElements = resolveReviewModalElements();
+document.querySelectorAll('.see-more').forEach(function (trigger) {
+if (trigger.dataset.wvInitialized === '1') return;
+trigger.dataset.wvInitialized = '1';
+trigger.setAttribute('role', 'button');
+trigger.setAttribute('tabindex', '0');
+trigger.setAttribute('aria-haspopup', 'dialog');
+if (modalElements.modal && modalElements.modal.id) {
+trigger.setAttribute('aria-controls', modalElements.modal.id);
+}
+function open() {
+openReviewModal(
+trigger.getAttribute('data-name'),
+trigger.getAttribute('data-country'),
+trigger.getAttribute('data-initials'),
+trigger.getAttribute('data-timestamp') || trigger.getAttribute('data-time'),
+trigger.getAttribute('data-stars'),
+trigger.getAttribute('data-rating'),
+trigger.getAttribute('data-title'),
+trigger.getAttribute('data-comment')
+);
+}
+trigger.addEventListener('click', open);
+trigger.addEventListener('keydown', function (event) {
+if (event.key === 'Enter' || event.key === ' ') {
+event.preventDefault();
+open();
+}
+});
+});
+var modal = modalElements.modal;
+if (!modal || modal.dataset.wvInitialized === '1') return;
+modal.dataset.wvInitialized = '1';
+modal.setAttribute('aria-hidden', 'true');
+var closeButton = modalElements.closeButton;
+if (closeButton) {
+if (closeButton.tagName === 'BUTTON') closeButton.setAttribute('type', 'button');
+else {
+closeButton.setAttribute('role', 'button');
+closeButton.setAttribute('tabindex', '0');
+}
+if (!closeButton.getAttribute('aria-label')) closeButton.setAttribute('aria-label', 'Close investor review');
+closeButton.addEventListener('click', closeReviewModal);
+closeButton.addEventListener('keydown', function (event) {
+if (event.key === 'Enter' || event.key === ' ') {
+event.preventDefault();
+closeReviewModal();
+}
+});
+}
+modal.addEventListener('click', function (event) {
+if (event.target === modal) closeReviewModal();
+});
+modal.addEventListener('keydown', function (event) {
+if (event.key === 'Escape') {
+event.preventDefault();
+closeReviewModal();
+return;
+}
+if (event.key !== 'Tab') return;
+var focusable = reviewModalFocusable(modal);
+if (!focusable.length) {
+event.preventDefault();
+modal.focus();
+return;
+}
+var first = focusable[0];
+var last = focusable[focusable.length - 1];
+if (event.shiftKey && document.activeElement === first) {
+event.preventDefault();
+last.focus();
+} else if (!event.shiftKey && document.activeElement === last) {
+event.preventDefault();
+first.focus();
+}
+});
+}
+function initReviewSlider() {
+var slider = document.getElementById('slider');
+if (!slider || slider.dataset.wvInitialized === '1') return;
+var slides = Array.prototype.slice.call(slider.querySelectorAll('.slide'));
+slider.setAttribute('role', 'region');
+slider.setAttribute('aria-roledescription', 'carousel');
+slider.setAttribute('aria-label', 'Investor reviews');
+slider.setAttribute('aria-live', 'off');
+slides.forEach(function (slide, slideIndex) {
+slide.setAttribute('role', 'group');
+slide.setAttribute('aria-roledescription', 'slide');
+slide.setAttribute('aria-label', 'Review page ' + (slideIndex + 1) + ' of ' + slides.length);
+});
+var container = slider.closest('.slider-container');
+var left = container ? container.querySelector('.left-arrow') : null;
+var right = container ? container.querySelector('.right-arrow') : null;
+if (!slides.length || !left || !right) return;
+slider.dataset.wvInitialized = '1';
+left.setAttribute('type', 'button');
+right.setAttribute('type', 'button');
+var index = 0;
+var touchStartX = null;
+function setSlideInteractive(slide, active) {
+slide.setAttribute('aria-hidden', active ? 'false' : 'true');
+if ('inert' in slide) slide.inert = !active;
+slide.querySelectorAll('a[href], button, input, select, textarea, [tabindex], [role="button"]').forEach(function (element) {
+if (!element.dataset.wvSliderTabindex) {
+element.dataset.wvSliderTabindex = element.hasAttribute('tabindex')
+? 'value:' + element.getAttribute('tabindex')
+: 'none';
+}
+if (!active) {
+element.setAttribute('tabindex', '-1');
+} else if (element.dataset.wvSliderTabindex === 'none') {
+element.removeAttribute('tabindex');
+} else if (element.dataset.wvSliderTabindex.indexOf('value:') === 0) {
+element.setAttribute('tabindex', element.dataset.wvSliderTabindex.slice(6));
+}
+});
+}
+function render() {
+slider.dataset.slideIndex = String(index);
+slider.setAttribute('aria-label', 'Investor reviews, page ' + (index + 1) + ' of ' + slides.length);
+slides.forEach(function (slide, slideIndex) {
+setSlideInteractive(slide, slideIndex === index);
+});
+left.disabled = index <= 0;
+right.disabled = index >= slides.length - 1;
+left.setAttribute('aria-disabled', left.disabled ? 'true' : 'false');
+right.setAttribute('aria-disabled', right.disabled ? 'true' : 'false');
+}
+left.addEventListener('click', function () {
+if (index > 0) {
+index -= 1;
+render();
+}
+});
+right.addEventListener('click', function () {
+if (index < slides.length - 1) {
+index += 1;
+render();
+}
+});
+slider.addEventListener('touchstart', function (event) {
+touchStartX = event.touches && event.touches[0] ? event.touches[0].clientX : null;
+}, { passive: true });
+slider.addEventListener('touchend', function (event) {
+if (touchStartX === null || !event.changedTouches || !event.changedTouches[0]) return;
+var delta = event.changedTouches[0].clientX - touchStartX;
+touchStartX = null;
+if (Math.abs(delta) < 40) return;
+if (delta < 0 && index < slides.length - 1) index += 1;
+if (delta > 0 && index > 0) index -= 1;
+render();
+}, { passive: true });
+slider.addEventListener('touchcancel', function () {
+touchStartX = null;
+}, { passive: true });
+slider.addEventListener('keydown', function (event) {
+if (event.key === 'ArrowLeft' && index > 0) {
+event.preventDefault();
+index -= 1;
+render();
+} else if (event.key === 'ArrowRight' && index < slides.length - 1) {
+event.preventDefault();
+index += 1;
+render();
+}
+});
+render();
+}
+function setupPlanCalculator(amountId, dailyId, totalId, dailyRate) {
+var amountInput = document.getElementById(amountId);
+var dailyInput = document.getElementById(dailyId);
+var totalInput = document.getElementById(totalId);
+if (!amountInput || !dailyInput || !totalInput || amountInput.dataset.wvInitialized === '1') return;
+if (amountInput.disabled) {
+dailyInput.value = '';
+totalInput.value = '';
+dailyInput.disabled = true;
+totalInput.disabled = true;
+return;
+}
+amountInput.dataset.wvInitialized = '1';
+var minimum = parseNumber(amountInput.getAttribute('data-min'));
+var maximum = parseNumber(amountInput.getAttribute('data-max'));
+var digitMaximum = integerDigitMaximum(amountInput);
+if (Number.isFinite(digitMaximum)) {
+maximum = Number.isFinite(maximum) && maximum > 0 ? Math.min(maximum, digitMaximum) : digitMaximum;
+}
+var step = parseNumber(amountInput.getAttribute('data-step')) || 1;
+var totalRate = 1.8;
+var fields = [
+{ input: amountInput, multiplier: 1 },
+{ input: dailyInput, multiplier: dailyRate },
+{ input: totalInput, multiplier: totalRate }
+];
+function normalizeBase(value) {
+value = Math.max(0, Number(value) || 0);
+value = snapToStep(value, step);
+return clamp(value, NaN, maximum > 0 ? maximum : NaN);
+}
+function clearOtherFields(source) {
+fields.forEach(function (field) {
+if (field.input !== source) {
+field.input.value = '';
+field.input.setAttribute('aria-invalid', 'false');
+}
+});
+}
+function renderFromBase(base, source, preserveSource) {
+fields.forEach(function (field) {
+if (preserveSource && field.input === source) return;
+var calculated = base * field.multiplier;
+field.input.value = calculated > 0 ? formatMoneyFlexible(calculated) : '';
+field.input.setAttribute('aria-invalid', 'false');
+});
+}
+function updateFrom(source, formatInput) {
+var raw = String(source.value || '').trim();
+var entered = parseNumber(raw);
+var field = null;
+fields.some(function (candidate) {
+if (candidate.input === source) {
+field = candidate;
+return true;
+}
+return false;
+});
+if (!field || !Number.isFinite(entered)) {
+clearOtherFields(source);
+source.setAttribute('aria-invalid', raw === '' ? 'false' : 'true');
+if (formatInput && raw !== '') source.value = '';
+return;
+}
+var base = field.multiplier > 0 ? entered / field.multiplier : NaN;
+if (!Number.isFinite(base) || base < 0) {
+clearOtherFields(source);
+source.setAttribute('aria-invalid', 'true');
+return;
+}
+if (formatInput) {
+base = normalizeBase(base);
+if (minimum > 0 && base < minimum) {
+base = minimum;
+}
+if (maximum > 0 && base > maximum) {
+base = maximum;
+}
+renderFromBase(base, source, false);
+source.value = formatWhole(base * field.multiplier);
+} else {
+renderFromBase(base, source, true);
+}
+var invalid = base < minimum || (maximum > 0 && base > maximum);
+source.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+}
+fields.forEach(function (field) {
+var input = field.input;
+if (!input || input.disabled || input.readOnly) return;
+input.addEventListener('input', function () { updateFrom(input, false); });
+input.addEventListener('blur', function () { updateFrom(input, true); });
+});
+updateFrom(amountInput, true);
+}
+function initDetailedCalculators() {
+document.querySelectorAll('.calculator[data-rate][data-period]').forEach(function (calculator) {
+if (calculator.dataset.wvInitialized === '1') return;
+calculator.dataset.wvInitialized = '1';
+var amount = calculator.querySelector('.calc-amount');
+var daily = calculator.querySelector('.calc-daily-amount');
+var total = calculator.querySelector('.calc-total-amount');
+var weekly = calculator.querySelector('.calc-weekly-amount');
+var monthly = calculator.querySelector('.calc-monthly-amount');
+var date = calculator.querySelector('.calc-date');
+var expiration = calculator.querySelector('.calc-expire');
+if (!amount) return;
+var rate = parseFloat(calculator.getAttribute('data-rate') || '0') || 0;
+var period = parseInt(calculator.getAttribute('data-period') || '0', 10) || 0;
+var defaultAmount = parseNumber(calculator.getAttribute('data-default'));
+var minimum = parseNumber(calculator.getAttribute('data-min'));
+var maximum = parseNumber(calculator.getAttribute('data-max'));
+var digitMaximum = integerDigitMaximum(amount);
+if (Number.isFinite(digitMaximum)) {
+maximum = Number.isFinite(maximum) && maximum > 0 ? Math.min(maximum, digitMaximum) : digitMaximum;
+}
+var step = parseNumber(amount.getAttribute('data-step')) || parseNumber(calculator.getAttribute('data-step')) || 1;
+var fields = [
+{ input: amount, multiplier: 1 },
+{ input: daily, multiplier: rate },
+{ input: weekly, multiplier: rate * 7 },
+{ input: monthly, multiplier: rate * 30 },
+{ input: total, multiplier: rate * period }
+].filter(function (field) { return !!field.input && field.multiplier > 0; });
+function formatDate(value) {
+return new Intl.DateTimeFormat('en-US', {
+day: '2-digit', month: 'short', year: 'numeric'
+}).format(value);
+}
+function normalizeBase(value) {
+value = Math.max(0, Number(value) || 0);
+value = snapToStep(value, step);
+return clamp(value, NaN, maximum > 0 ? maximum : NaN);
+}
+function clearOtherFields(source) {
+fields.forEach(function (field) {
+if (field.input !== source) {
+field.input.value = '';
+field.input.setAttribute('aria-invalid', 'false');
+}
+});
+}
+function renderFromBase(base, source, preserveSource) {
+fields.forEach(function (field) {
+if (preserveSource && field.input === source) return;
+var calculated = base * field.multiplier;
+field.input.value = calculated > 0 ? formatMoney(calculated) : '';
+field.input.setAttribute('aria-invalid', 'false');
+});
+}
+function updateFrom(source, formatInput) {
+var raw = String(source.value || '').trim();
+var entered = parseNumber(raw);
+var field = null;
+fields.some(function (candidate) {
+if (candidate.input === source) {
+field = candidate;
+return true;
+}
+return false;
+});
+if (!field || !Number.isFinite(entered)) {
+clearOtherFields(source);
+source.setAttribute('aria-invalid', raw === '' ? 'false' : 'true');
+if (formatInput && raw !== '') source.value = '';
+return;
+}
+var base = field.multiplier > 0 ? entered / field.multiplier : NaN;
+if (!Number.isFinite(base) || base < 0) {
+clearOtherFields(source);
+source.setAttribute('aria-invalid', 'true');
+return;
+}
+if (formatInput) {
+base = normalizeBase(base);
+if (minimum > 0 && base < minimum) {
+base = minimum;
+}
+if (maximum > 0 && base > maximum) {
+base = maximum;
+}
+renderFromBase(base, source, false);
+source.value = formatWhole(base * field.multiplier);
+} else {
+renderFromBase(base, source, true);
+}
+var invalid = base < minimum || (maximum > 0 && base > maximum);
+source.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+}
+var start = new Date();
+var end = new Date(start.getTime());
+end.setDate(end.getDate() + Math.max(0, period));
+if (date) date.textContent = formatDate(start);
+if (expiration) expiration.textContent = formatDate(end);
+amount.value = defaultAmount > 0 ? formatMoneyFlexible(defaultAmount) : '';
+fields.forEach(function (field) {
+var input = field.input;
+if (!input || input.disabled || input.readOnly) return;
+input.addEventListener('input', function () { updateFrom(input, false); });
+input.addEventListener('blur', function () { updateFrom(input, true); });
+});
+updateFrom(amount, true);
+});
+}
+function initTokenEstimator() {
+var usdInput = document.getElementById('winExecutiveUsdAmount');
+var tokenInput = document.getElementById('winExecutiveTokenOrderAmount');
+if (!usdInput || !tokenInput || usdInput.dataset.wvInitialized === '1') return;
+usdInput.dataset.wvInitialized = '1';
+var securedInput = document.getElementById('winExecutiveTokenAmount');
+var privateInput = document.getElementById('winExecutivePrivateValue');
+var publicInput = document.getElementById('winExecutivePublicValue');
+var openingInput = document.getElementById('winExecutiveOpeningValue');
+var investorPrice = parseFloat(usdInput.getAttribute('data-investor-price')) || 0.25;
+var privatePrice = parseFloat(usdInput.getAttribute('data-private-price')) || 0.50;
+var publicPrice = parseFloat(usdInput.getAttribute('data-public-price')) || 1.00;
+var openingPrice = parseFloat(usdInput.getAttribute('data-opening-price')) || 5.00;
+var estimatorInputs = [usdInput, tokenInput, securedInput, privateInput, publicInput, openingInput]
+.filter(function (input) { return !!input; });
+var maximumAttribute = usdInput.getAttribute('data-max-tokens');
+var hasAllocationMaximum = maximumAttribute !== null && /^\d+$/.test(maximumAttribute);
+var parsedMaximumTokens = hasAllocationMaximum ? Number(maximumAttribute) : 0;
+if (hasAllocationMaximum && !Number.isSafeInteger(parsedMaximumTokens)) hasAllocationMaximum = false;
+var maximumTokens = hasAllocationMaximum ? Math.max(0, parsedMaximumTokens) : Number.MAX_SAFE_INTEGER;
+function applyTokenDigitCap(input) {
+if (!input) return;
+var digitMaximum = integerDigitMaximum(input);
+if (Number.isFinite(digitMaximum)) maximumTokens = Math.min(maximumTokens, digitMaximum);
+}
+function applyMoneyDigitCap(input, price) {
+if (!input || !(price > 0)) return;
+var digitMaximum = integerDigitMaximum(input);
+if (Number.isFinite(digitMaximum)) {
+maximumTokens = Math.min(maximumTokens, Math.floor(digitMaximum / price));
+}
+}
+applyTokenDigitCap(tokenInput);
+applyTokenDigitCap(securedInput);
+applyMoneyDigitCap(usdInput, investorPrice);
+applyMoneyDigitCap(privateInput, privatePrice);
+applyMoneyDigitCap(publicInput, publicPrice);
+applyMoneyDigitCap(openingInput, openingPrice);
+var hasMaximumTokens = maximumTokens < Number.MAX_SAFE_INTEGER;
+function normalizeTokens(value) {
+var tokens = Math.max(0, Math.floor(Number(value) || 0));
+return hasMaximumTokens ? Math.min(tokens, maximumTokens) : tokens;
+}
+function setEstimatorValue(input, value, source, formatSource) {
+if (!input || (input === source && !formatSource)) return;
+input.value = value === '' || value == null ? '' : String(value);
+if (input !== source) input.setAttribute('aria-invalid', 'false');
+}
+function render(tokens, source, formatSource) {
+var tokenDisplay = tokens > 0 ? formatWhole(tokens) : '';
+setEstimatorValue(tokenInput, tokenDisplay, source, formatSource);
+setEstimatorValue(securedInput, tokenDisplay, source, formatSource);
+setEstimatorValue(usdInput, tokens > 0 ? formatMoneyFlexible(tokens * investorPrice) : '', source, formatSource);
+setEstimatorValue(privateInput, tokens > 0 ? formatMoneyFlexible(tokens * privatePrice) : '', source, formatSource);
+setEstimatorValue(publicInput, tokens > 0 ? formatMoneyFlexible(tokens * publicPrice) : '', source, formatSource);
+setEstimatorValue(openingInput, tokens > 0 ? formatMoneyFlexible(tokens * openingPrice) : '', source, formatSource);
+}
+function clearOtherFields(source) {
+estimatorInputs.forEach(function (input) {
+if (input === source) return;
+input.value = '';
+input.setAttribute('aria-invalid', 'false');
+});
+}
+function applyRequestedTokens(requestedTokens, source, formatInput) {
+var tokens = normalizeTokens(requestedTokens);
+var capped = hasMaximumTokens && requestedTokens > maximumTokens;
+source.setAttribute('aria-invalid', capped ? 'true' : 'false');
+render(tokens, source, formatInput || capped);
+}
+function fromTokenQuantity(source, formatInput) {
+var raw = String(source.value || '').trim();
+var parsedTokens = parseNumber(raw);
+if (!Number.isFinite(parsedTokens)) {
+source.setAttribute('aria-invalid', raw === '' ? 'false' : 'true');
+clearOtherFields(source);
+if (formatInput && raw !== '') source.value = '';
+return;
+}
+if (!Number.isSafeInteger(parsedTokens)) {
+source.setAttribute('aria-invalid', 'true');
+clearOtherFields(source);
+if (formatInput) source.value = '';
+return;
+}
+applyRequestedTokens(parsedTokens, source, formatInput);
+}
+function fromMoney(source, price, formatInput) {
+var raw = String(source.value || '').trim();
+var amount = parseNumber(raw);
+if (!Number.isFinite(amount)) {
+source.setAttribute('aria-invalid', raw === '' ? 'false' : 'true');
+clearOtherFields(source);
+if (formatInput && raw !== '') source.value = '';
+return;
+}
+var requestedTokens = price > 0 ? Math.ceil(amount / price) : 0;
+applyRequestedTokens(requestedTokens, source, formatInput);
+}
+var saleState = usdInput.getAttribute('data-sale-state')
+|| tokenInput.getAttribute('data-sale-state')
+|| 'live';
+if (saleState !== 'live' || estimatorInputs.some(function (input) { return input.disabled; })) {
+return;
+}
+function bindMoney(input, price) {
+if (!input) return;
+input.addEventListener('input', function () { fromMoney(input, price, false); });
+input.addEventListener('blur', function () { fromMoney(input, price, true); });
+}
+function bindTokens(input) {
+if (!input) return;
+input.addEventListener('input', function () { fromTokenQuantity(input, false); });
+input.addEventListener('blur', function () { fromTokenQuantity(input, true); });
+}
+bindMoney(usdInput, investorPrice);
+bindTokens(tokenInput);
+bindTokens(securedInput);
+bindMoney(privateInput, privatePrice);
+bindMoney(publicInput, publicPrice);
+bindMoney(openingInput, openingPrice);
+if (hasMaximumTokens && maximumTokens === 0) {
+estimatorInputs.forEach(function (input) {
+input.value = '';
+input.disabled = true;
+input.setAttribute('aria-label', 'Investor Sale allocation is unavailable');
+});
+return;
+}
+fromMoney(usdInput, investorPrice, true);
+}
+var activeCountdownUpdates = [];
+function setCountdown(container, values) {
+var legacyIds = {
+days: 'wv_cd_days',
+hours: 'wv_cd_hours',
+minutes: 'wv_cd_minutes',
+seconds: 'wv_cd_seconds'
+};
+Object.keys(values).forEach(function (unit) {
+var element = container.querySelector('[data-unit="' + unit + '"]');
+if (!element && legacyIds[unit] && typeof document.getElementById === 'function') {
+var legacy = document.getElementById(legacyIds[unit]);
+if (legacy && (typeof container.contains !== 'function' || container.contains(legacy))) element = legacy;
+}
+if (element) element.textContent = String(values[unit]).padStart(2, '0');
+});
+}
+function initCountdown(container, emptyLabel, completeLabel) {
+if (!container || container.dataset.wvInitialized === '1') return;
+container.dataset.wvInitialized = '1';
+var target = Date.parse(container.getAttribute('data-target') || '');
+if (!Number.isFinite(target)) {
+container.setAttribute('aria-label', emptyLabel);
+return;
+}
+var timerId = 0;
+function update() {
+if (timerId) window.clearTimeout(timerId);
+var difference = Math.max(0, target - Date.now());
+var seconds = Math.floor(difference / 1000);
+var values = {
+days: Math.floor(seconds / 86400),
+hours: Math.floor((seconds % 86400) / 3600),
+minutes: Math.floor((seconds % 3600) / 60),
+seconds: seconds % 60
+};
+setCountdown(container, values);
+container.classList.toggle('is-expired', difference <= 0);
+container.setAttribute('aria-label', difference <= 0
+? completeLabel
+: values.days + ' days, ' + values.hours + ' hours, ' + values.minutes + ' minutes remaining');
+if (difference > 0) timerId = window.setTimeout(update, document.hidden ? 60000 : 1000);
+}
+activeCountdownUpdates.push(update);
+update();
+}
+function initProgressBars() {
+document.querySelectorAll('.progress-bar-fill[data-progress]').forEach(function (fill) {
+var raw = String(fill.getAttribute('data-progress') || '0').trim();
+var value = Number(raw);
+if (!Number.isFinite(value)) value = 0;
+value = Math.max(0, Math.min(100, value));
+var percentage = Math.round(value);
+fill.classList.forEach(function (className) {
+if (/^wv-progress-\d+$/.test(className)) fill.classList.remove(className);
+});
+fill.classList.add('wv-progress-' + percentage);
+});
+}
+function initCountdowns() {
+initCountdown(document.getElementById('wv_acc_countdown'), 'Offer end time has not been announced', 'Offer period ended');
+document.querySelectorAll('.win-executive-countdown[data-target]').forEach(function (element) {
+initCountdown(element, 'Target date is unavailable', 'Target window reached');
+});
+}
+function initVideos() {
+document.querySelectorAll('.video-container[data-video-id]').forEach(function (container) {
+if (container.dataset.wvInitialized === '1') return;
+container.dataset.wvInitialized = '1';
+var thumbnail = container.querySelector('.thumbnail');
+var playButton = container.querySelector('.play-button');
+var iframe = container.querySelector('iframe');
+if (!thumbnail || !iframe) return;
+var videoTitle = String(thumbnail.getAttribute('alt') || 'Winvest video testimonial').trim();
+container.setAttribute('role', 'button');
+container.setAttribute('tabindex', '0');
+container.setAttribute('aria-label', 'Play ' + videoTitle);
+iframe.setAttribute('title', videoTitle);
+if (playButton) playButton.setAttribute('aria-hidden', 'true');
+function load(focusPlayer) {
+if (container.dataset.loaded === '1') {
+if (focusPlayer) iframe.focus();
+return;
+}
+var id = container.getAttribute('data-video-id') || '';
+var platform = container.getAttribute('data-platform') || 'youtube';
+if (!/^[A-Za-z0-9_-]+$/.test(id)) return;
+container.dataset.loaded = '1';
+container.classList.add('is-loaded');
+container.removeAttribute('role');
+container.removeAttribute('tabindex');
+container.removeAttribute('aria-label');
+iframe.setAttribute('tabindex', '0');
+iframe.src = platform === 'vimeo'
+? 'https://player.vimeo.com/video/' + encodeURIComponent(id)
+: 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?rel=0';
+if (focusPlayer) window.setTimeout(function () { iframe.focus(); }, 0);
+}
+container.addEventListener('click', function () { load(false); });
+container.addEventListener('keydown', function (event) {
+if (event.key === 'Enter' || event.key === ' ') {
+event.preventDefault();
+load(true);
+}
+});
+});
+}
+function toggleRepresentativeDetails(header) {
+if (!header) return false;
+var details = header.nextElementSibling;
+if (!details) return false;
+var open = details.classList.contains('is-open');
+details.classList.toggle('is-open', !open);
+header.setAttribute('aria-expanded', open ? 'false' : 'true');
+details.setAttribute('aria-hidden', open ? 'true' : 'false');
+var icon = header.querySelector('.dropdown-icon');
+if (icon) icon.src = open ? '/images/angle-down.svg' : '/images/angle-up.svg';
+return false;
+}
+function initRepresentativeToggles() {
+document.querySelectorAll('.country-header').forEach(function (header) {
+if (header.dataset.wvInitialized === '1') return;
+header.dataset.wvInitialized = '1';
+header.setAttribute('role', 'button');
+header.setAttribute('tabindex', '0');
+var details = header.nextElementSibling;
+if (!details) return;
+if (!details.id) details.id = 'representative-details-' + Math.random().toString(36).slice(2, 9);
+header.setAttribute('aria-controls', details.id);
+var initiallyOpen = details.classList.contains('is-open');
+header.setAttribute('aria-expanded', initiallyOpen ? 'true' : 'false');
+details.setAttribute('aria-hidden', initiallyOpen ? 'false' : 'true');
+header.addEventListener('click', function () { toggleRepresentativeDetails(header); });
+header.addEventListener('keydown', function (event) {
+if (event.key === 'Enter' || event.key === ' ') {
+event.preventDefault();
+toggleRepresentativeDetails(header);
+}
+});
+});
+}
+function initAccordions() {
+function setFaqQuestionOpen(item, open) {
+if (!item) return;
+var header = item.querySelector('.qa-header');
+var body = item.querySelector('.qa-body');
+if (!header || !body) return;
+item.classList.toggle('open', open);
+body.classList.toggle('open', open);
+header.setAttribute('aria-expanded', open ? 'true' : 'false');
+body.setAttribute('aria-hidden', open ? 'false' : 'true');
+if ('inert' in body) body.inert = !open;
+var toggleIcon = header.querySelector('.toggle');
+if (toggleIcon) toggleIcon.textContent = open ? '-' : '+';
+}
+function closeOtherFaqQuestions(currentItem) {
+document.querySelectorAll('.big-list .qa.open, .big-list .qa .qa-body.open').forEach(function (node) {
+var item = node.classList.contains('qa') ? node : node.closest('.qa');
+if (item && item !== currentItem) setFaqQuestionOpen(item, false);
+});
+}
+function setFaqSectionOpen(section, open) {
+if (!section) return;
+var header = section.querySelector('.section-header');
+var body = section.querySelector('.section-body');
+if (!header || !body) return;
+section.classList.toggle('open', open);
+header.setAttribute('aria-expanded', open ? 'true' : 'false');
+body.setAttribute('aria-hidden', open ? 'false' : 'true');
+if ('inert' in body) body.inert = !open;
+if (!open) {
+section.querySelectorAll('.qa').forEach(function (item) {
+setFaqQuestionOpen(item, false);
+});
+}
+}
+function closeOtherFaqSections(currentSection) {
+document.querySelectorAll('.big-list .section.open').forEach(function (section) {
+if (section !== currentSection) setFaqSectionOpen(section, false);
+});
+}
+document.querySelectorAll('.big-list .section-header').forEach(function (header) {
+if (header.dataset.wvInitialized === '1') return;
+header.dataset.wvInitialized = '1';
+header.setAttribute('role', 'button');
+header.setAttribute('tabindex', '0');
+var section = header.closest('.section');
+var body = section ? section.querySelector('.section-body') : null;
+if (!section || !body) return;
+if (!body.id) body.id = 'section-body-' + Math.random().toString(36).slice(2, 9);
+header.setAttribute('aria-controls', body.id);
+function toggle() {
+var open = !section.classList.contains('open');
+if (open) closeOtherFaqSections(section);
+setFaqSectionOpen(section, open);
+if (open) {
+window.setTimeout(function () {
+header.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}, 90);
+}
+}
+setFaqSectionOpen(section, section.classList.contains('open'));
+header.addEventListener('click', toggle);
+header.addEventListener('keydown', function (event) {
+if (event.key === 'Enter' || event.key === ' ') {
+event.preventDefault();
+toggle();
+}
+});
+});
+document.querySelectorAll('.big-list .qa-header').forEach(function (header) {
+if (header.dataset.wvInitialized === '1') return;
+header.dataset.wvInitialized = '1';
+header.setAttribute('role', 'button');
+header.setAttribute('tabindex', '0');
+var item = header.closest('.qa');
+var body = item ? item.querySelector('.qa-body') : null;
+if (!item || !body) return;
+if (!body.id) body.id = 'qa-body-' + Math.random().toString(36).slice(2, 9);
+header.setAttribute('aria-controls', body.id);
+function toggle() {
+var open = !item.classList.contains('open');
+if (open) closeOtherFaqQuestions(item);
+setFaqQuestionOpen(item, open);
+}
+setFaqQuestionOpen(item, item.classList.contains('open') || body.classList.contains('open'));
+header.addEventListener('click', toggle);
+header.addEventListener('keydown', function (event) {
+if (event.key === 'Enter' || event.key === ' ') {
+event.preventDefault();
+toggle();
+}
+});
+});
+}
+function ensureFieldId(control, index) {
+if (control.id) return control.id;
+control.id = 'field-' + index + '-' + Math.random().toString(36).slice(2, 8);
+return control.id;
+}
+function errorElement(control, index) {
+var id = ensureFieldId(control, index) + '-error';
+var existing = document.getElementById(id);
+if (existing) return existing;
+var element = document.createElement('span');
+element.id = id;
+element.className = 'error-text';
+element.setAttribute('aria-live', 'polite');
+element.setAttribute('aria-hidden', 'true');
+element.textContent = 'Please enter a valid value.';
+(control.parentElement || control).appendChild(element);
+var describedBy = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+if (describedBy.indexOf(id) === -1) describedBy.push(id);
+control.setAttribute('aria-describedby', describedBy.join(' '));
+return element;
+}
+function initFormValidation() {
+document.querySelectorAll('.main-form').forEach(function (form) {
+if (form.dataset.wvInitialized === '1') return;
+form.dataset.wvInitialized = '1';
+form.setAttribute('novalidate', 'novalidate');
+form.querySelectorAll('input, textarea, select').forEach(function (control) {
+control.classList.toggle('filled', String(control.value || '').trim() !== '');
+if (!control.hasAttribute('aria-invalid')) control.setAttribute('aria-invalid', 'false');
+});
+form.addEventListener('submit', function (event) {
+var controls = Array.prototype.slice.call(
+form.querySelectorAll('input[required], textarea[required], select[required]')
+);
+var invalid = [];
+controls.forEach(function (control, index) {
+var error = errorElement(control, index);
+var valid = typeof control.checkValidity === 'function'
+? control.checkValidity()
+: String(control.value || '').trim() !== '';
+control.classList.toggle('invalid', !valid);
+control.setAttribute('aria-invalid', valid ? 'false' : 'true');
+error.textContent = control.validity && control.validity.valueMissing
+? 'This field is required.'
+: 'Please enter a valid value.';
+error.setAttribute('aria-hidden', valid ? 'true' : 'false');
+if (!valid) invalid.push(control);
+});
+if (invalid.length) {
+event.preventDefault();
+invalid[0].focus();
+}
+});
+function updateControlState(event) {
+var control = event.target;
+if (!control || !control.matches('input, textarea, select')) return;
+control.classList.toggle('filled', String(control.value || '').trim() !== '');
+var valid = control.checkValidity();
+control.setAttribute('aria-invalid', valid ? 'false' : 'true');
+if (valid) control.classList.remove('invalid');
+var error = control.id ? document.getElementById(control.id + '-error') : null;
+if (error && valid) error.setAttribute('aria-hidden', 'true');
+}
+form.addEventListener('input', updateControlState);
+form.addEventListener('change', updateControlState);
+});
+}
+function initCaptchaRefreshControls() {
+document.querySelectorAll('[data-captcha-refresh-target]').forEach(function (control) {
+if (control.dataset.wvCaptchaInitialized === '1') return;
+control.dataset.wvCaptchaInitialized = '1';
+control.addEventListener('click', function () {
+var targetId = control.getAttribute('data-captcha-refresh-target') || '';
+var image = targetId ? document.getElementById(targetId) : null;
+if (!image) return;
+var base = control.getAttribute('data-captcha-refresh-src') || image.getAttribute('src') || '/token/captcha.php';
+var separator = base.indexOf('?') === -1 ? '?' : '&';
+image.src = base + separator + 'v=' + Date.now();
+});
+});
+}
+function updateConditionalRequired(selector) {
+var inputs = Array.prototype.slice.call(document.querySelectorAll(selector));
+if (!inputs.length) return;
+var groups = [];
+inputs.forEach(function (input) {
+var root = input.closest('form') || input.closest('[data-required-group]') || document.body;
+var group = groups.find(function (entry) { return entry.root === root; });
+if (!group) {
+group = { root: root, inputs: [] };
+groups.push(group);
+}
+group.inputs.push(input);
+});
+groups.forEach(function (group) {
+var anyFilled = group.inputs.some(function (input) { return String(input.value || '').trim() !== ''; });
+group.inputs.forEach(function (input) {
+if (anyFilled) input.removeAttribute('required');
+else input.setAttribute('required', 'required');
+});
+});
+}
+if (typeof window.allowOnlyDigits !== 'function') {
+window.allowOnlyDigits = function (event) {
+var key = typeof event.key === 'string'
+? event.key
+: String.fromCharCode(event.which || event.keyCode || 0);
+if (event.ctrlKey || event.metaKey || event.altKey || key.length > 1) return true;
+if (!/^[0-9]$/.test(key)) event.preventDefault();
+return !event.defaultPrevented;
+};
+}
+if (typeof window.allowOnlyAlphabets !== 'function') {
+window.allowOnlyAlphabets = function (event) {
+var key = typeof event.key === 'string'
+? event.key
+: String.fromCharCode(event.which || event.keyCode || 0);
+if (event.ctrlKey || event.metaKey || event.altKey || key.length > 1) return true;
+if (!/^[A-Za-z '\-]$/.test(key)) event.preventDefault();
+return !event.defaultPrevented;
+};
+}
+if (typeof window.checkRequired !== 'function') {
+window.checkRequired = function () { updateConditionalRequired('.glang'); return true; };
+}
+if (typeof window.checkGMIDRequired !== 'function') {
+window.checkGMIDRequired = function () { updateConditionalRequired('.gmid'); return true; };
+}
+if (typeof window.checkform !== 'function') {
+window.checkform = function () { return true; };
+}
+window.WinvestSite = Object.assign(window.WinvestSite || {}, {
+initHeaderDropdowns: initHeaderDropdowns,
+initNumericInputLimits: initNumericInputLimits,
+updateRelativeTimes: updateRelativeTimesOnce,
+openReviewModal: openReviewModal,
+closeReviewModal: closeReviewModal,
+resolveReviewModalElements: resolveReviewModalElements,
+initReviewModals: initReviewModals,
+initReviewSlider: initReviewSlider,
+setupPlanCalculator: setupPlanCalculator,
+initCalculators: initDetailedCalculators,
+initTokenEstimator: initTokenEstimator,
+initProgressBars: initProgressBars,
+initCountdowns: initCountdowns,
+initVideos: initVideos,
+initRepresentativeToggles: initRepresentativeToggles,
+initAccordions: initAccordions,
+initFormValidation: initFormValidation,
+initCaptchaRefreshControls: initCaptchaRefreshControls,
+initFramedSensitiveNavigation: initFramedSensitiveNavigation,
+toggleRepresentativeDetails: toggleRepresentativeDetails
+});
+if (typeof window.initHeaderDropdowns !== 'function') window.initHeaderDropdowns = initHeaderDropdowns;
+if (typeof window.startCountUpTimer !== 'function') window.startCountUpTimer = initRelativeTimes;
+if (typeof window.updateTimes !== 'function') window.updateTimes = updateRelativeTimesOnce;
+if (typeof window.timeAgo !== 'function') {
+window.timeAgo = function (timestamp) {
+var parsed = parseInt(timestamp || '0', 10);
+return parsed > 0 ? relativeTime(parsed, true) : 'N/A';
+};
+}
+if (typeof window.openModal !== 'function') {
+window.openModal = function (name, country, initials, timestamp, stars, title, comment) {
+openReviewModal(name, country, initials, timestamp, stars, NaN, title, comment);
+};
+}
+if (typeof window.closeModal !== 'function') window.closeModal = closeReviewModal;
+if (typeof window.initSeeMoreModals !== 'function') window.initSeeMoreModals = initReviewModals;
+if (typeof window.toggleDetails !== 'function') window.toggleDetails = toggleRepresentativeDetails;
+if (typeof window.initRepresentativeToggles !== 'function') window.initRepresentativeToggles = initRepresentativeToggles;
+if (typeof window.sliderreview !== 'function') window.sliderreview = initReviewSlider;
+if (typeof window.initCalculators !== 'function') window.initCalculators = initDetailedCalculators;
+if (typeof window.ensureFieldId !== 'function') window.ensureFieldId = ensureFieldId;
+if (typeof window.getOrCreateErrorEl !== 'function') window.getOrCreateErrorEl = errorElement;
+if (typeof window.initFormValidation !== 'function') window.initFormValidation = initFormValidation;
+function initFramedSensitiveNavigation() {
+var isFramed = false;
+try {
+isFramed = window.self !== window.top;
+} catch (error) {
+isFramed = true;
+}
+if (!isFramed) return;
+var sensitivePath = /^\/(?:account|token|manage|report|become-representative|investment-calculator|vip-calculator)(?:\/|$)/i;
+document.addEventListener('click', function (event) {
+var target = event.target;
+var link = target && typeof target.closest === 'function'
+? target.closest('a[href]')
+: null;
+if (!link) return;
+var url;
+try {
+url = new URL(link.href, window.location.href);
+} catch (error) {
+return;
+}
+if (url.origin !== window.location.origin || !sensitivePath.test(url.pathname)) {
+return;
+}
+event.preventDefault();
+var opened = window.open(url.href, '_blank', 'noopener,noreferrer');
+if (opened) {
+try { opened.opener = null; } catch (error) { }
+}
+}, true);
+}
+function initWinvestSite() {
+initFramedSensitiveNavigation();
+initHeaderDropdowns();
+initNumericInputLimits();
+initRelativeTimes();
+initReviewModals();
+initReviewSlider();
+setupPlanCalculator('wv_vip_amount', 'wv_vip_daily', 'wv_vip_total', 0.18);
+setupPlanCalculator('wv_acc_amount', 'wv_acc_daily', 'wv_acc_total', 0.06);
+setupPlanCalculator('wv_std_amount', 'wv_std_daily', 'wv_std_total', 0.03);
+initDetailedCalculators();
+initTokenEstimator();
+initProgressBars();
+initCountdowns();
+initVideos();
+initRepresentativeToggles();
+initAccordions();
+initFormValidation();
+initCaptchaRefreshControls();
+updateConditionalRequired('.glang');
+updateConditionalRequired('.gmid');
+window.__winvestSiteReady = true;
+}
+document.addEventListener('visibilitychange', function () {
+if (!document.hidden) activeCountdownUpdates.forEach(function (update) { update(); });
+});
+if (document.readyState === 'loading') {
+document.addEventListener('DOMContentLoaded', initWinvestSite, { once: true });
+} else {
+initWinvestSite();
+}
+})();
+
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('td.gray').forEach(function (cell) {
+        const html = cell.innerHTML;
+        const batchMatch = html.match(/Batch is\s+([^\s<]+)/);
+        if (!batchMatch) {
+            return;
+        }
+        const batch = batchMatch[1];
+        const previousRow = cell.parentElement.previousElementSibling;
+        if (!previousRow) {
+            return;
+        }
+        const previousHtml = previousRow.innerHTML;
+        let url = '';
+        if (previousHtml.includes('/images/68.png')) {
+            // Litecoin
+            url = 'https://litecoinspace.org/tx/' + batch;
+        } else if (previousHtml.includes('/images/48.png')) {
+            // Bitcoin
+            if (/^\d{8}$/.test(batch)) {
+                // PayKassa Bitcoin payment ID
+                url = 'https://explorer.paykassa.pro/transaction/paykassa-explorer-payment-id/' + batch;
+            } else {
+                // Bitcoin transaction hash
+                url = 'https://mempool.space/tx/' + batch;
+            }
+        } else {
+            return;
+        }
+        cell.innerHTML = html.replace(
+            batch,
+            '<a class="batch-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + batch + '</a>'
+        );
+    });
+});

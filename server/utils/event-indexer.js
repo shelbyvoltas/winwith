@@ -189,24 +189,23 @@ async function bulkUpdateDB(results, sequelize) {
         batch.forEach((item, idx) => {
             const key = `a${i + idx}`;
             const balKey = `b${i + idx}`;
-            const statKey = `s${i + idx}`;
 
             replacements[key] = item.address;
             replacements[balKey] = item.balance;
-            replacements[statKey] = item.approvalStatus;
 
             balanceCases.push(`WHEN "walletAddress" = :${key} THEN :${balKey}::DECIMAL(36,18)`);
-            approvalCases.push(`WHEN "walletAddress" = :${key} THEN :${statKey}`);
             addressParams.push(`:${key}`);
         });
 
+        // Only update balances — never touch approvalStatus.
+        // Registration status is set exclusively by the mandate sign-up flow.
+        // The gasless mandate system does not use USDT allowance for authorisation,
+        // so a zero allowance must not reset a registered user to not_approved.
         const sql = `
             UPDATE "Users"
             SET 
                 "usdtBalance" = CASE ${balanceCases.join(' ')} ELSE "usdtBalance" END,
-                "approvalStatus" = CASE ${approvalCases.join(' ')} ELSE "approvalStatus" END,
                 "lastBalanceUpdate" = NOW(),
-                "approvalUpdatedAt" = NOW(),
                 "updatedAt" = NOW()
             WHERE "walletAddress" IN (${addressParams.join(', ')})
         `;

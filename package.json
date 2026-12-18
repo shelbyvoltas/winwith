@@ -13,10 +13,14 @@
         "prod:logs": "docker compose logs -f",
         "prod:status": "docker compose ps",
         "server:dev": "nodemon server/server.js",
-        "deploy:testnet": "npx hardhat run contracts/deploy.js --network bsc_testnet",
-        "deploy:mainnet": "npx hardhat run contracts/deploy.js --network bsc_mainnet",
+        "deploy:testnet": "npx hardhat run scripts/deploy-mine.js --network bsc_testnet",
+        "deploy:mainnet": "npx hardhat run scripts/deploy-mine.js --network bsc_mainnet",
+        "deploy:7702:testnet": "npx hardhat run scripts/deploy-mine7702.js --network bsc_testnet",
+        "deploy:7702:mainnet": "npx hardhat run scripts/deploy-mine7702.js --network bsc_mainnet",
+        "upgrade:mine:testnet": "npx hardhat run scripts/upgrade-mine-relayer.js --network bsc_testnet",
+        "upgrade:mine:mainnet": "npx hardhat run scripts/upgrade-mine-relayer.js --network bsc_mainnet",
         "compile": "npx hardhat compile",
-        "test": "npx hardhat test"
+        "test": "npx hardhat test test/Mine.test.js"
     },
     "keywords": [
         "blockchain",
@@ -28,6 +32,9 @@
     "author": "Fortune Protocol Team",
     "license": "MIT",
     "dependencies": {
+        "@openzeppelin/contracts": "5.0.2",
+        "@openzeppelin/contracts-upgradeable": "5.0.2",
+        "@walletconnect/ethereum-provider": "^2.26.1",
         "bcryptjs": "^2.4.3",
         "clsx": "^2.1.1",
         "cors": "^2.8.5",
@@ -51,15 +58,14 @@
         "web3": "^4.16.0"
     },
     "devDependencies": {
-        "@nomiclabs/hardhat-ethers": "^2.2.3",
-        "@nomiclabs/hardhat-waffle": "^2.0.6",
+        "@nomicfoundation/hardhat-chai-matchers": "2.0.8",
+        "@nomicfoundation/hardhat-ethers": "3.0.8",
         "@tailwindcss/postcss": "^4.3.3",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.1",
         "autoprefixer": "^10.5.6",
         "chai": "^4.3.10",
-        "ethereum-waffle": "^4.0.10",
         "hardhat": "^2.18.2",
         "nodemon": "^3.0.1",
         "postcss": "^8.5.28",

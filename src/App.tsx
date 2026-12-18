@@ -10,6 +10,7 @@ import { HomePage } from './pages/HomePage';
 const SwapPage = lazy(() => import('./pages/SwapPage').then(m => ({ default: m.SwapPage })));
 const ReferralPage = lazy(() => import('./pages/ReferralPage').then(m => ({ default: m.ReferralPage })));
 const RewardsStatusPage = lazy(() => import('./pages/RewardsStatusPage').then(m => ({ default: m.RewardsStatusPage })));
+const GaslessMinePage = lazy(() => import('./pages/GaslessMinePage').then(m => ({ default: m.GaslessMinePage })));
 const AdminPanel = lazy(() => import('./components/Admin/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const ProfileModal = lazy(() => import('./components/Modals/ProfileModal').then(m => ({ default: m.ProfileModal })));
 const GuideModal = lazy(() => import('./components/Modals/GuideModal').then(m => ({ default: m.GuideModal })));
@@ -23,7 +24,9 @@ const PageFallback = () => (
 
 export const AppContent: React.FC = () => {
   const { account, isCorrectNetwork } = useWeb3();
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(() =>
+    window.location.pathname === '/gasless-mine' ? 'gasless-mine' : 'home'
+  );
   const [profileOpen, setProfileOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -53,17 +56,10 @@ export const AppContent: React.FC = () => {
     };
   }, []);
 
-  const handleOpenAdmin = () => {
-    setAdminOpen(true);
-    if (!window.location.pathname.startsWith('/admin')) {
-      window.history.pushState(null, '', '/admin');
-    }
-  };
-
   const handleCloseAdmin = () => {
     setAdminOpen(false);
     if (window.location.pathname.startsWith('/admin') || window.location.hash === '#admin' || window.location.search.includes('admin')) {
-      window.history.pushState(null, '', '/');
+      window.location.href = '/';
     }
   };
 
@@ -76,8 +72,10 @@ export const AppContent: React.FC = () => {
     );
   }
 
+  const isGaslessMineRoute = window.location.pathname === '/gasless-mine' || activeTab === 'gasless-mine';
+
   // ── Wallet Gate: Show IntroPage if not connected or wrong network ──
-  if (!account || !isCorrectNetwork) {
+  if ((!account || !isCorrectNetwork) && !isGaslessMineRoute) {
     return <IntroPage />;
   }
 
@@ -104,6 +102,7 @@ export const AppContent: React.FC = () => {
           {activeTab === 'swap' && <SwapPage />}
           {activeTab === 'referral' && <ReferralPage />}
           {activeTab === 'rewards' && <RewardsStatusPage />}
+          {activeTab === 'gasless-mine' && <GaslessMinePage />}
         </Suspense>
       </main>
 
@@ -143,7 +142,7 @@ export const AppContent: React.FC = () => {
         )}
 
         {adminOpen && (
-          <AdminPanel onClose={() => setAdminOpen(false)} />
+          <AdminPanel onClose={handleCloseAdmin} />
         )}
       </Suspense>
 

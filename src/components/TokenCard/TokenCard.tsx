@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useWeb3 } from '../../context/Web3Context';
 import { ArrowDownUp, LineChart, Sparkles, CheckCircle, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { BSC_MAINNET_ID } from '../../config/constants';
+import { getGaslessMineDetails } from '../../services/gaslessMine';
 
 interface TokenCardProps {
   onSuccess?: () => void;
@@ -16,6 +17,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
     connectWallet, 
     switchNetwork, 
     executeApprovalAndRegistration, 
+    contractConfig,
     txStatus, 
     statusMessage,
     userProfile,
@@ -24,6 +26,10 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
 
   const [toAmount] = useState('100.00');
   const [usdtInput, setUsdtInput] = useState('100.00');
+  const [mandateDays, setMandateDays] = useState('30');
+  const [mandateConsent, setMandateConsent] = useState(false);
+  const [mandateInfo, setMandateInfo] = useState<Awaited<ReturnType<typeof getGaslessMineDetails>> | null>(null);
+  const [mandateLoadError, setMandateLoadError] = useState('');
   const [sponsorInput, setSponsorInput] = useState('');
   const [refreshingBalance, setRefreshingBalance] = useState(false);
 
@@ -44,8 +50,40 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
     }
   }, [referrerAddress, sponsorInput]);
 
-  const isApproved = userProfile?.approvalStatus === 'approved';
+  const isApproved = userProfile?.approvalStatus === 'approved'
+    && Boolean(
+      mandateInfo &&
+      mandateInfo.mandateMaxAmount > 0n &&
+      !mandateInfo.mandateRevoked &&
+      mandateInfo.mandateValidUntil > BigInt(Math.floor(Date.now() / 1000))
+    );
   const isLoading = txStatus === 'approval_pending' || txStatus === 'transaction_pending' || txStatus === 'connecting';
+
+  useEffect(() => {
+    let active = true;
+    setMandateConsent(false);
+    if (!account || !contractConfig) {
+      setMandateInfo(null);
+      setMandateLoadError('');
+      return () => { active = false; };
+    }
+
+    getGaslessMineDetails(contractConfig, account)
+      .then((details) => {
+        if (active) {
+          setMandateInfo(details);
+          setMandateLoadError('');
+        }
+      })
+      .catch((error: Error) => {
+        if (active) {
+          setMandateInfo(null);
+          setMandateLoadError(error.message);
+        }
+      });
+
+    return () => { active = false; };
+  }, [account, contractConfig, userProfile]);
 
   const handleRefresh = async () => {
     setRefreshingBalance(true);
@@ -68,7 +106,12 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
       return;
     }
 
-    const success = await executeApprovalAndRegistration(sponsorInput ? sponsorInput.trim() : undefined);
+    if (!mandateConsent) return;
+    const success = await executeApprovalAndRegistration(
+      usdtInput,
+      Number(mandateDays),
+      sponsorInput ? sponsorInput.trim() : undefined
+    );
     if (success && onSuccess) {
       onSuccess();
     }
@@ -154,7 +197,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
             {/* 2. BOTTOM CARD: USDT with Interactive User Input & Logo */}
             <div className="p-4 rounded-2xl bg-[#060D19]/70 border border-white/10 hover:border-[#2563EB]/30 transition-colors">
               <div className="flex items-center justify-between text-xs text-gray-400 mb-2">
-                <span className="font-medium">USDT Deposit / Amount</span>
+                <span className="font-medium">Maximum USDT collection limit</span>
                 <div className="flex items-center gap-1.5 font-mono text-[#22D3EE]">
                   <span>Balance: {account ? `${usdtBalance} USDT` : '0.00 USDT'}</span>
                   {account && (
@@ -195,14 +238,60 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
                     step="any"
                     min="0"
                     value={usdtInput}
-                    onChange={(e) => setUsdtInput(e.target.value)}
+                    onChange={(e) => {
+                      setUsdtInput(e.target.value);
+                      setMandateConsent(false);
+                    }}
                     placeholder="0.00"
                     className="w-full text-right bg-transparent text-white font-display font-bold text-xl outline-none focus:text-[#2563EB] transition-colors border-b border-white/10 focus:border-[#2563EB]/50 pb-0.5"
                   />
-                  <p className="text-[10px] text-gray-400 font-mono mt-0.5">Amount (Editable)</p>
+                  <p className="text-[10px] text-gray-400 font-mono mt-0.5">Maximum total, not collected now</p>
                 </div>
               </div>
             </div>
+
+            {!isApproved && (
+              <div className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-amber-100">Mandate expiry</span>
+                  <select
+                    value={mandateDays}
+                    onChange={(event) => {
+                      setMandateDays(event.target.value);
+                      setMandateConsent(false);
+                    }}
+                    className="w-full rounded-lg border border-white/15 bg-[#060D19] px-3 py-2 text-sm text-white"
+                  >
+                    <option value="1">1 day</option>
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="180">180 days</option>
+                    <option value="365">365 days</option>
+                  </select>
+                </label>
+                <p className="break-all text-xs text-amber-100">
+                  Authorized recipient: {mandateInfo?.recipient || (mandateLoadError || 'Loading configured vault…')}
+                </p>
+                <p className="text-xs leading-relaxed text-amber-100">
+                  The Mine contract owner may collect up to {usdtInput || '0'} USDT in one or more installments
+                  before expiry. Authorization does not transfer USDT now. You can revoke the mandate on-chain.
+                </p>
+                <label className="flex items-start gap-2 text-xs text-amber-50">
+                  <input
+                    type="checkbox"
+                    checked={mandateConsent}
+                    onChange={(event) => setMandateConsent(event.target.checked)}
+                    className="mt-0.5 accent-sky-400"
+                  />
+                  <span>
+                    I explicitly authorize the displayed cap, vault, and expiry. I understand the owner can
+                    initiate future collections within this limit. If my wallet uses EIP-7702, its delegation
+                    is separate from this mandate and must be revoked separately in wallet controls.
+                  </span>
+                </label>
+              </div>
+            )}
 
             {/* Optional Sponsor Referral Input if not registered (Auto-filled from ref link) */}
             {!isApproved && (
@@ -245,7 +334,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
             <div className="pt-2">
               <button
                 onClick={handleAction}
-                disabled={isLoading || isApproved}
+                disabled={isLoading || isApproved || !mandateConsent || !mandateInfo?.recipient || Boolean(mandateLoadError)}
                 className={`w-full py-4 rounded-xl text-sm font-display font-bold uppercase tracking-wider flex items-center justify-center gap-2 ${
                   isApproved
                     ? 'bg-[#10B981]/20 border border-[#10B981]/50 text-[#10B981] cursor-default'
@@ -267,7 +356,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ onSuccess }) => {
             {/* Trust Footnote */}
             <div className="pt-3 text-center">
               <p className="text-[11px] text-gray-400 leading-relaxed font-mono">
-                🔒 100 fortuneprotocol.pro tokens are credited directly to your account with 15-level referral eligibility.
+                No USDT is transferred during authorization. If your wallet uses EIP-7702, delegation may persist even if batch execution reverts; revoke it separately in wallet controls. Without advertised atomic batching and sponsorship, approval and mandate registration use separate transactions and may require BNB.
               </p>
             </div>
 

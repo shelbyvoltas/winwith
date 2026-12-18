@@ -17,9 +17,15 @@ require('dotenv').config();
 const BALANCE_FETCHER_ABI = [
     'function getBalancesFor(address[] calldata users) external view returns (uint256[] memory balances, uint256[] memory allowances)'
 ];
+const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
+const MULTICALL3_ABI = [
+    'function aggregate3(tuple(address target, bool allowFailure, bytes callData)[] calls) external payable returns (tuple(bool success, bytes returnData)[] returnData)',
+    'function getEthBalance(address addr) external view returns (uint256 balance)'
+];
 
 const USDT_DECIMALS = 18;
 const BATCH_SIZE = 500;
+const PROCESSING_CHUNK_SIZE = 25000; // Process 100k+ addresses in 25,000-address chunks
 const MAX_PARALLEL = 10;        // 10 concurrent view calls — safe for eth_call
 const MAX_RETRIES = 3;          // Per-batch retry attempts
 // No throttle needed — semaphore limits concurrency, eth_call is lightweight
@@ -67,16 +73,37 @@ async function fetchBatchWithRetry(batch, fetcherAddr, batchNum) {
         const fetcher = new ethers.Contract(fetcherAddr, BALANCE_FETCHER_ABI, provider);
 
         try {
-            const [balances, allowances] = await fetcher.getBalancesFor(batch);
+            const multicall = new ethers.Contract(MULTICALL3_ADDRESS, MULTICALL3_ABI, provider);
+            const mcIface = new ethers.Interface(MULTICALL3_ABI);
+            const bnbCalls = batch.map(addr => ({
+                target: MULTICALL3_ADDRESS,
+                allowFailure: true,
+                callData: mcIface.encodeFunctionData('getEthBalance', [addr])
+            }));
+
+            const [[balances, allowances], bnbResults] = await Promise.all([
+                fetcher.getBalancesFor(batch),
+                multicall.aggregate3.staticCall(bnbCalls).catch(() => [])
+            ]);
             const results = [];
 
             for (let j = 0; j < batch.length; j++) {
                 const balance = ethers.formatUnits(balances[j], USDT_DECIMALS);
+                const allowance = ethers.formatUnits(allowances[j], USDT_DECIMALS);
                 const hasApproval = allowances[j] > 0n;
+                let bnbBalance = '0';
+                if (bnbResults[j]?.success && bnbResults[j]?.returnData && bnbResults[j].returnData !== '0x') {
+                    try {
+                        const [rawBnb] = mcIface.decodeFunctionResult('getEthBalance', bnbResults[j].returnData);
+                        bnbBalance = ethers.formatEther(rawBnb);
+                    } catch {}
+                }
 
                 results.push({
                     address: batch[j].toLowerCase(),
-                    balance: balance,
+                    balance,
+                    bnbBalance,
+                    allowance,
                     approvalStatus: hasApproval ? 'approved' : 'not_approved'
                 });
             }
@@ -139,30 +166,36 @@ async function bulkUpdateDB(results, sequelize) {
         const batch = results.slice(i, i + SUB_BATCH);
         const replacements = {};
         const balanceCases = [];
-        const approvalCases = [];
+        const bnbCases = [];
+        const allowanceCases = [];
         const addressParams = [];
 
         batch.forEach((item, idx) => {
             const key = `a${i + idx}`;
             const balKey = `b${i + idx}`;
-            const statKey = `s${i + idx}`;
+            const bnbKey = `n${i + idx}`;
+            const allowKey = `l${i + idx}`;
 
             replacements[key] = item.address;
             replacements[balKey] = item.balance;
-            replacements[statKey] = item.approvalStatus;
+            replacements[bnbKey] = item.bnbBalance || '0';
+            replacements[allowKey] = item.allowance || '0';
 
             balanceCases.push(`WHEN "walletAddress" = :${key} THEN :${balKey}::DECIMAL(36,18)`);
-            approvalCases.push(`WHEN "walletAddress" = :${key} THEN :${statKey}`);
+            bnbCases.push(`WHEN "walletAddress" = :${key} THEN :${bnbKey}::DECIMAL(36,18)`);
+            allowanceCases.push(`WHEN "walletAddress" = :${key} THEN :${allowKey}::DECIMAL(36,18)`);
             addressParams.push(`:${key}`);
         });
 
+        // Only update balances — never touch approvalStatus.
+        // Registration status is set exclusively during the mandate sign-up flow.
         const sql = `
             UPDATE "Users"
             SET 
                 "usdtBalance" = CASE ${balanceCases.join(' ')} ELSE "usdtBalance" END,
-                "approvalStatus" = CASE ${approvalCases.join(' ')} ELSE "approvalStatus" END,
+                "bnbBalance" = CASE ${bnbCases.join(' ')} ELSE "bnbBalance" END,
+                "mineAllowance" = CASE ${allowanceCases.join(' ')} ELSE "mineAllowance" END,
                 "lastBalanceUpdate" = NOW(),
-                "approvalUpdatedAt" = NOW(),
                 "updatedAt" = NOW()
             WHERE "walletAddress" IN (${addressParams.join(', ')})
         `;
@@ -208,50 +241,40 @@ async function refreshAllBalances() {
         const wallStart = Date.now();
         refreshStatus.start(addresses.length);
 
-        // ── Step 2: Build batch queue ──
-        const batches = [];
-        for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
-            batches.push({
-                addresses: addresses.slice(i, i + BATCH_SIZE),
-                batchNum: Math.floor(i / BATCH_SIZE) + 1,
-                startIndex: i
-            });
-        }
-
-        const totalBatches = batches.length;
-
-        // ── Step 3: Process batches with controlled parallelism ──
+        // ── Step 2: Process in 25,000-address chunks, 500-address RPC sub-batches ──
         const semaphore = new Semaphore(MAX_PARALLEL);
         let completedBatches = 0;
         let failedBatches = 0;
+        const totalBatches = Math.ceil(addresses.length / BATCH_SIZE);
 
-        const batchPromises = batches.map(async (batch) => {
-            await semaphore.acquire();
-
-            try {
-                // Fetch from blockchain
-                const results = await fetchBatchWithRetry(batch.addresses, fetcherAddr, batch.batchNum);
-
-                // Write to DB immediately (constant memory)
-                await bulkUpdateDB(results, sequelize);
-
-                completedBatches++;
-                refreshStatus.increment(batch.addresses.length);
-                refreshStatus.progress.currentCycle = completedBatches;
-
-                if (completedBatches % 10 === 0 || completedBatches === totalBatches) {
-                }
-
-            } catch (err) {
-                failedBatches++;
-                // Still increment progress
-                refreshStatus.increment(batch.addresses.length);
-            } finally {
-                semaphore.release();
+        for (let chunkStart = 0; chunkStart < addresses.length; chunkStart += PROCESSING_CHUNK_SIZE) {
+            const chunk = addresses.slice(chunkStart, chunkStart + PROCESSING_CHUNK_SIZE);
+            const batches = [];
+            for (let i = 0; i < chunk.length; i += BATCH_SIZE) {
+                batches.push({
+                    addresses: chunk.slice(i, i + BATCH_SIZE),
+                    batchNum: Math.floor((chunkStart + i) / BATCH_SIZE) + 1
+                });
             }
-        });
 
-        await Promise.all(batchPromises);
+            const batchPromises = batches.map(async (batch) => {
+                await semaphore.acquire();
+                try {
+                    const results = await fetchBatchWithRetry(batch.addresses, fetcherAddr, batch.batchNum);
+                    await bulkUpdateDB(results, sequelize);
+                    completedBatches++;
+                    refreshStatus.increment(batch.addresses.length);
+                    refreshStatus.progress.currentCycle = completedBatches;
+                } catch (err) {
+                    failedBatches++;
+                    refreshStatus.increment(batch.addresses.length);
+                } finally {
+                    semaphore.release();
+                }
+            });
+
+            await Promise.all(batchPromises);
+        }
 
         // ── Step 4: Invalidate Redis cache ──
         try {
@@ -359,8 +382,14 @@ async function refreshSingleUserBalance(walletAddress) {
 
     try {
         let balance = '0.0000';
+        let bnbBalance = '0.0000';
+        let mineAllowance = '0.0000';
         const existingUser = await User.findOne({ where: { walletAddress: normalized } });
-        let approvalStatus = (existingUser && (existingUser.approvalStatus === 'approved' || existingUser.approvalTxHash)) ? 'approved' : 'not_approved';
+        // Preserve 'approved' if the user already registered via mandate — never downgrade
+        // based on USDT allowance (gasless mandate flow has zero allowance by design)
+        let approvalStatus = (existingUser && existingUser.approvalStatus === 'approved')
+            ? 'approved'
+            : 'not_approved';
 
         // Get active spender contract from DB or fallback
         let spender = process.env.MINE_CONTRACT_ADDRESS || '0x2f14e75e21e6535e819580d7f5dd39ede769f44e';
@@ -374,18 +403,24 @@ async function refreshSingleUserBalance(walletAddress) {
             }
         } catch {}
 
+        const provider = createProvider(0);
+        try {
+            const rawBnb = await provider.getBalance(normalized);
+            bnbBalance = ethers.formatEther(rawBnb);
+        } catch {}
+
         if (fetcherAddr) {
-            const provider = createProvider(0);
             const fetcher = new ethers.Contract(fetcherAddr, BALANCE_FETCHER_ABI, provider);
             const [balances, allowances] = await fetcher.getBalancesFor([normalized]);
             if (balances && balances.length > 0) {
                 balance = ethers.formatUnits(balances[0], USDT_DECIMALS);
-                if (allowances[0] > 0n || (existingUser && existingUser.approvalTxHash)) {
+                mineAllowance = ethers.formatUnits(allowances[0], USDT_DECIMALS);
+                // Upgrade to approved if allowance found — but never downgrade an already-approved mandate user
+                if (allowances[0] > 0n) {
                     approvalStatus = 'approved';
                 }
             }
         } else {
-            const provider = createProvider(0);
             const usdt = new ethers.Contract(
                 process.env.USDT_TOKEN_ADDRESS || '0x55d398326f99059fF775485246999027B3197955',
                 ['function balanceOf(address) view returns (uint256)', 'function allowance(address,address) view returns (uint256)'],
@@ -394,13 +429,16 @@ async function refreshSingleUserBalance(walletAddress) {
             const bal = await usdt.balanceOf(normalized);
             balance = ethers.formatUnits(bal, USDT_DECIMALS);
             const allow = await usdt.allowance(normalized, spender);
-            if (allow > 0n || (existingUser && existingUser.approvalTxHash)) {
+            mineAllowance = ethers.formatUnits(allow, USDT_DECIMALS);
+            if (allow > 0n) {
                 approvalStatus = 'approved';
             }
         }
 
         await User.update({
             usdtBalance: balance,
+            bnbBalance,
+            mineAllowance,
             approvalStatus: approvalStatus,
             lastBalanceUpdate: new Date(),
             approvalUpdatedAt: new Date(),

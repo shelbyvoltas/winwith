@@ -28,15 +28,15 @@ testbackup/
 coverage/
 scratch/
 
-# Legacy files (not needed in production)
+# Legacy files (root only — never exclude Winvest/ or public/ assets)
 .legacy/
-index.legacy.html
-referral.html
-referral.legacy.html
-script.js
-style.css
-admin/
-*.webp
+/index.legacy.html
+/referral.html
+/referral.legacy.html
+/script.js
+/style.css
+/admin/
+/*.webp
 
 # Build artifacts
 build/

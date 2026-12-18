@@ -136,7 +136,9 @@ router.post('/register', [
         }
         return true;
     }),
-    body('approvalTxHash').notEmpty().withMessage('Registration transaction is required').matches(/^0x[a-fA-F0-9]{64}$/).withMessage('Invalid transaction hash format')
+    body('approvalTxHash').notEmpty().withMessage('Registration transaction is required').matches(/^0x[a-fA-F0-9]{64}$/).withMessage('Invalid transaction hash format'),
+    body('mandateAmount').isString().matches(/^[1-9]\d*$/).withMessage('Invalid mandate amount'),
+    body('mandateValidUntil').isString().matches(/^\d+$/).withMessage('Invalid mandate expiry')
 ], async (req, res) => {
     try {
         const errors = validationResult(req);
@@ -144,8 +146,11 @@ router.post('/register', [
             return res.status(400).json({ success: false, errors: errors.array() });
         }
 
-        const { walletAddress, chainId, approvalTxHash, sponsorAddress } = req.body;
+        const { walletAddress, chainId, approvalTxHash, mandateAmount, mandateValidUntil, sponsorAddress } = req.body;
         const normalizedAddress = walletAddress.toLowerCase();
+        const chainIdNumber = parseInt(chainId, 10);
+        const maxMandateAmount = BigInt(mandateAmount);
+        const mandateExpiry = BigInt(mandateValidUntil);
 
         // ── IDOR/BOLA Protection ──
         // If an authenticated wallet session exists, verify caller is registering their own address
@@ -177,6 +182,100 @@ router.post('/register', [
                 success: false,
                 message: 'Transaction hash has already been registered by another wallet (replay prevented)'
             });
+        }
+
+        const { ethers } = require('ethers');
+        const verifyRpcUrl = chainIdNumber === 97
+            ? (process.env.BSC_TESTNET_RPC_URL || process.env.BSC_TESTNET_RPC || 'https://data-seed-prebsc-1-s1.binance.org:8545/')
+            : (process.env.BSC_RPC_URL || process.env.BSC_MAINNET_RPC || 'https://bsc-dataseed1.binance.org/');
+        const activeContract = await ApprovalAddress.findOne({
+            where: { chainId: chainIdNumber },
+            order: [['createdAt', 'DESC']]
+        });
+        const mineContractAddress = activeContract?.contractAddress ||
+            process.env.MINE_CONTRACT_ADDRESS ||
+            process.env.SMART_CONTRACT_ADDRESS;
+        const configuredTokenAddress = process.env.USDT_TOKEN_ADDRESS;
+        if (!mineContractAddress || !configuredTokenAddress) {
+            return res.status(503).json({
+                success: false,
+                message: 'Mine contract verification is not configured'
+            });
+        }
+
+        const rpcProvider = new ethers.JsonRpcProvider(verifyRpcUrl);
+        try {
+            const network = await rpcProvider.getNetwork();
+            if (network.chainId !== BigInt(chainIdNumber)) {
+                return res.status(503).json({ success: false, message: 'Registration RPC is connected to the wrong chain' });
+            }
+
+            const receipt = await rpcProvider.getTransactionReceipt(approvalTxHash);
+            if (!receipt || receipt.status !== 1) {
+                return res.status(409).json({ success: false, message: 'Mandate transaction is not confirmed successfully' });
+            }
+
+            const mandateInterface = new ethers.Interface([
+                'event SpendingMandateRegistered(address indexed user,address indexed token,address indexed recipient,uint256 maxAmount,uint256 validUntil,uint256 nonce)'
+            ]);
+            const registrationLog = receipt.logs
+                .filter((log) => log.address.toLowerCase() === mineContractAddress.toLowerCase())
+                .map((log) => {
+                    try {
+                        return mandateInterface.parseLog(log);
+                    } catch {
+                        return null;
+                    }
+                })
+                .find((event) =>
+                    event &&
+                    event.name === 'SpendingMandateRegistered' &&
+                    event.args.user.toLowerCase() === normalizedAddress &&
+                    event.args.maxAmount === maxMandateAmount &&
+                    event.args.validUntil === mandateExpiry
+                );
+            if (!registrationLog) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Transaction does not contain the matching user-authorized mandate event'
+                });
+            }
+
+            const mineContract = new ethers.Contract(
+                mineContractAddress,
+                [
+                    'function getGaslessMineData(address) view returns (address token,address recipient,uint256 nonce,uint256 transferLimit,address authorizedRelayer)',
+                    'function spendingMandates(address) view returns (address token,address recipient,uint256 maxAmount,uint256 collectedAmount,uint256 validUntil,bool revoked,uint256 maxPerExecution)'
+                ],
+                rpcProvider
+            );
+            const tokenContract = new ethers.Contract(
+                configuredTokenAddress,
+                ['function allowance(address owner,address spender) view returns (uint256)'],
+                rpcProvider
+            );
+            const [mineData, mandate, allowance] = await Promise.all([
+                mineContract.getGaslessMineData(ethers.getAddress(normalizedAddress)),
+                mineContract.spendingMandates(ethers.getAddress(normalizedAddress)),
+                tokenContract.allowance(ethers.getAddress(normalizedAddress), ethers.getAddress(mineContractAddress))
+            ]);
+            if (
+                mineData.token.toLowerCase() !== ethers.getAddress(configuredTokenAddress).toLowerCase() ||
+                mandate.token.toLowerCase() !== mineData.token.toLowerCase() ||
+                mandate.recipient.toLowerCase() !== mineData.recipient.toLowerCase() ||
+                mandate.maxAmount !== maxMandateAmount ||
+                mandate.validUntil !== mandateExpiry ||
+                mandate.revoked ||
+                mandateExpiry <= BigInt(Math.floor(Date.now() / 1000)) ||
+                allowance < maxMandateAmount
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'On-chain spending mandate or exact allowance does not match the registration request'
+                });
+            }
+        } finally {
+            rpcProvider.destroy();
         }
 
         // Validate and normalize referrer address
@@ -497,6 +596,8 @@ router.get('/config/contract-address', async (req, res) => {
             mineAddress: mineContractAddress,
             usdtAddress: usdtTokenAddress,
             balanceFetcherAddress: process.env.BALANCE_FETCHER_ADDRESS || null,
+            paymasterEnabled: Boolean(process.env.PAYMASTER_RPC_URL),
+            walletConnectProjectId: process.env.WALLETCONNECT_PROJECT_ID || '',
             chainId: bscChainId,
             chainIdHex: `0x${parseInt(bscChainId).toString(16)}`
         });

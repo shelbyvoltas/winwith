@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { Referral, ReferralClaim, User } = require('../config/database');
-const { authMiddleware } = require('../middleware/auth.middleware');
+const { authMiddleware, requireWriteAccess } = require('../middleware/auth.middleware');
 const { Op } = require('sequelize');
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -251,7 +251,7 @@ router.get('/leaderboard', async (req, res) => {
  * POST /api/referrals/link
  * Manually link a referrer to a user (for fixing existing users)
  */
-router.post('/link', authMiddleware, async (req, res) => {
+router.post('/link', authMiddleware, requireWriteAccess, async (req, res) => {
     try {
         const { userAddress, referrerAddress } = req.body;
         if (!isValidAddress(userAddress) || !isValidAddress(referrerAddress)) {
@@ -295,7 +295,7 @@ router.post('/link', authMiddleware, async (req, res) => {
  * Re-trigger bonus calculation for a user who already claimed but had no referrer.
  * Resets the bonus credited flags and re-processes.
  */
-router.post('/recalculate', authMiddleware, async (req, res) => {
+router.post('/recalculate', authMiddleware, requireWriteAccess, async (req, res) => {
     try {
         const { claimerAddress } = req.body;
         if (!isValidAddress(claimerAddress)) {

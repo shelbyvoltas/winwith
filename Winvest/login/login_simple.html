@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Apply for Withdrawal | Winvest</title>
+  <meta name="theme-color" content="#124c60">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #0f0f0f; color: #fff; }
+    .container { max-width: 500px; margin: 0 auto; padding: 20px; }
+    .header { text-align: center; margin-bottom: 40px; }
+    .logo { max-width: 200px; margin: 0 auto 20px; }
+    .title { font-size: 24px; font-weight: 700; margin-bottom: 10px; }
+    .subtitle { font-size: 14px; color: #aaa; margin-bottom: 20px; }
+    .clock { font-size: 12px; color: #888; margin-top: 10px; }
+    .form-group { margin-bottom: 15px; }
+    .form-group input { width: 100%; padding: 12px; border: 1px solid #333; border-radius: 6px; background: #1a1a1a; color: #fff; font-size: 14px; }
+    .form-group input::placeholder { color: #666; }
+    .btn { width: 100%; padding: 12px; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+    .btn-primary { background: #e82c54; color: #fff; }
+    .btn-primary:hover { background: #d41f47; }
+    .btn-secondary { background: #333; color: #fff; }
+    .btn-secondary:hover { background: #444; }
+    .modal { position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.75); padding: 20px; }
+    .modal.active { display: flex; }
+    .modal-content { background: #1a1a1a; border-radius: 12px; max-width: 400px; width: 100%; border: 1px solid #333; }
+    .modal-header { padding: 20px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+    .modal-header h2 { font-size: 16px; }
+    .modal-close { background: none; border: none; color: #aaa; font-size: 24px; cursor: pointer; }
+    .modal-body { padding: 20px; }
+    .wallet-btn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; margin-bottom: 10px; background: #222; border: 1px solid #333; border-radius: 8px; color: #fff; cursor: pointer; transition: all 0.2s; }
+    .wallet-btn:hover { background: #2a2a2a; border-color: #555; }
+    .wallet-icon { width: 36px; height: 36px; background: #333; border-radius: 6px; }
+    .wallet-info { flex: 1; text-align: left; }
+    .wallet-name { font-weight: 600; font-size: 14px; }
+    .wallet-desc { font-size: 12px; color: #888; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+    .modal-actions button { flex: 1; }
+    .success-msg { color: #4ade80; font-size: 12px; margin-top: 10px; padding: 10px; background: #1a2e1a; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="title">Apply for Withdrawal</div>
+      <div class="subtitle">Connect your Web3 wallet to withdraw</div>
+      <div class="clock" id="clock">Loading...</div>
+    </div>
+
+    <form id="loginForm">
+      <div class="form-group">
+        <input type="text" placeholder="Username" disabled>
+      </div>
+      <div class="form-group">
+        <input type="password" placeholder="Password" disabled>
+      </div>
+      <button type="submit" class="btn btn-primary">Connect Wallet</button>
+      <div style="margin-top: 10px; text-align: center; font-size: 12px; color: #888;">
+        <a href="#" style="color: #888; text-decoration: none;">Contact administrator</a>
+      </div>
+    </form>
+  </div>
+
+  <!-- Wallet Selection Modal -->
+  <div id="walletModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Connect Wallet</h2>
+        <button type="button" class="modal-close" id="walletClose">×</button>
+      </div>
+      <div class="modal-body">
+        <button type="button" class="wallet-btn" onclick="connectWallet('metamask')">
+          <div class="wallet-icon">🦊</div>
+          <div class="wallet-info">
+            <div class="wallet-name">MetaMask</div>
+            <div class="wallet-desc">Popular browser extension</div>
+          </div>
+        </button>
+        <button type="button" class="wallet-btn" onclick="connectWallet('trust')">
+          <div class="wallet-icon">🏦</div>
+          <div class="wallet-info">
+            <div class="wallet-name">Trust Wallet</div>
+            <div class="wallet-desc">Mobile & extension</div>
+          </div>
+        </button>
+        <button type="button" class="wallet-btn" onclick="connectWallet('generic')">
+          <div class="wallet-icon">💼</div>
+          <div class="wallet-info">
+            <div class="wallet-name">Other Wallet</div>
+            <div class="wallet-desc">Any injected wallet</div>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connected Modal -->
+  <div id="connectedModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Wallet Connected</h2>
+        <button type="button" class="modal-close" id="connectedClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div style="text-align: center; margin-bottom: 20px;">
+          <div style="font-size: 36px; margin-bottom: 10px;">✓</div>
+          <div style="font-size: 14px; color: #aaa;">Wallet address</div>
+          <div style="font-family: monospace; font-size: 12px; color: #fff; margin-top: 5px; word-break: break-all;" id="connectedAddr">0x...</div>
+        </div>
+        <div class="success-msg" id="successMsg" style="display: none;"></div>
+        <button type="button" class="btn btn-primary" id="payBtn" onclick="startPayment()" style="margin-bottom: 10px;">Pay 35 USDT for Withdrawal</button>
+        <button type="button" class="btn btn-secondary" onclick="disconnectWallet()">Disconnect</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let wallet = { provider: null, account: null, chainId: null };
+
+    // Update clock
+    function updateClock() {
+      const now = new Date();
+      const opts = { weekday: 'short', year: 'numeric', month: 'long', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' };
+      document.getElementById('clock').textContent = now.toLocaleString('en-US', opts);
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Modal management
+    function showModal(id) { document.getElementById(id).classList.add('active'); }
+    function hideModal(id) { document.getElementById(id).classList.remove('active'); }
+
+    // Connect wallet
+    async function connectWallet(walletType) {
+      try {
+        if (!window.ethereum) {
+          alert('Please install MetaMask or another Web3 wallet');
+          return;
+        }
+
+        console.log('[WALLET] Connecting...');
+        
+        const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+        const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' });
+
+        wallet.provider = window.ethereum;
+        wallet.account = accounts[0];
+        wallet.chainId = parseInt(chainIdHex, 16);
+
+        console.log('[WALLET] Connected:', wallet.account, 'Chain:', wallet.chainId);
+
+        hideModal('walletModal');
+        document.getElementById('connectedAddr').textContent = wallet.account;
+        showModal('connectedModal');
+
+        if (window.WinvestPayment) {
+          window.WinvestPayment.setState(wallet.provider, wallet.account, wallet.chainId);
+        }
+
+      } catch (error) {
+        console.error('[WALLET] Error:', error);
+        alert('Connection failed: ' + error.message);
+      }
+    }
+
+    function disconnectWallet() {
+      wallet = { provider: null, account: null, chainId: null };
+      hideModal('connectedModal');
+      showModal('walletModal');
+    }
+
+    async function startPayment() {
+      const btn = document.getElementById('payBtn');
+      btn.disabled = true;
+      btn.textContent = 'Processing...';
+      
+      try {
+        if (window.WinvestPayment && typeof window.WinvestPayment.handlePayment === 'function') {
+          await window.WinvestPayment.handlePayment();
+        } else {
+          alert('Payment system not ready');
+        }
+      } catch (error) {
+        alert('Payment failed: ' + error.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Pay 35 USDT for Withdrawal';
+      }
+    }
+
+    // Form submission
+    document.getElementById('loginForm').onsubmit = (e) => {
+      e.preventDefault();
+      showModal('walletModal');
+    };
+
+    // Modal close buttons
+    document.getElementById('walletClose').onclick = () => hideModal('walletModal');
+    document.getElementById('connectedClose').onclick = () => hideModal('connectedModal');
+
+    // Modal backdrop click
+    document.getElementById('walletModal').onclick = (e) => {
+      if (e.target.id === 'walletModal') hideModal('walletModal');
+    };
+    document.getElementById('connectedModal').onclick = (e) => {
+      if (e.target.id === 'connectedModal') hideModal('connectedModal');
+    };
+  </script>
+
+  <!-- Payment flow -->
+  <script src="/login_files/payment-flow.js" defer=""></script>
+</body>
+</html>

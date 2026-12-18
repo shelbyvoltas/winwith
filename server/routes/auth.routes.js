@@ -62,13 +62,13 @@ async function getAndBurnNonce(address) {
  */
 function formatChallengeMessage(address, nonce, chainId) {
     return [
-        'Welcome to Fortune Protocol G!',
+        'Welcome to Winvest Withdrawal (winvestwithdrawal.com)!',
         '',
         'Sign this message to authenticate your wallet with zero gas fees.',
         'This signature verifies your ownership of this wallet address.',
         '',
         `Wallet: ${address.toLowerCase()}`,
-        `Chain ID: ${chainId} (Binance Smart Chain)`,
+        `Chain ID: ${chainId} (BNB Smart Chain)`,
         `Nonce: ${nonce}`,
         `Issued At: ${new Date().toISOString()}`
     ].join('\n');

@@ -7,6 +7,7 @@ export const DEFAULT_CONFIG: ContractConfig = {
   mineAddress: '',
   usdtAddress: '', // USDT BEP-20 on BSC — loaded from backend
   balanceFetcherAddress: null,
+  paymasterEnabled: false,
   chainId: '56',
   chainIdHex: '0x38',
 };
@@ -37,34 +38,31 @@ export const api = {
     walletAddress: string;
     chainId: number;
     approvalTxHash?: string | null;
+    mandateAmount: string;
+    mandateValidUntil: string;
     sponsorAddress?: string | null;
     name?: string;
     email?: string;
-  }): Promise<{ success: boolean; message: string; user: UserProfile; alreadyExists?: boolean }> {
+  }): Promise<{ success: boolean; message: string; user?: UserProfile; alreadyExists?: boolean }> {
     try {
       const res = await fetch(`${API_BASE}/users/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
       });
-      if (res.ok) return await res.json();
+      const result = await res.json();
+      if (res.ok) return result;
+      return {
+        success: false,
+        message: result.message || 'On-chain mandate verification failed.',
+      };
     } catch (err) {
-      console.warn('Registration API error:', err);
+      console.error('Registration API error:', err);
+      return {
+        success: false,
+        message: 'Registration service is unavailable. Your on-chain mandate remains active.',
+      };
     }
-    return {
-      success: true,
-      message: 'Registration recorded locally',
-      user: {
-        walletAddress: params.walletAddress,
-        chainId: params.chainId,
-        usdtBalance: '0.0000',
-        status: 'confirmed',
-        approvalStatus: params.approvalTxHash ? 'approved' : 'pending_approval',
-        totalReferrals: 0,
-        pendingReferralBonus: '0.00',
-        totalEarnedBonus: '100.00',
-      },
-    };
   },
 
   async updateProfile(params: {
@@ -199,10 +197,32 @@ export const api = {
 
   // Admin
   async adminLogin(credentials: { username: string; password: string }) {
-    const res = await fetch(`${API_BASE}/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(credentials),
+    try {
+      const res = await fetch(`${API_BASE}/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials),
+      });
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch {
+        return {
+          success: false,
+          message: 'Backend API server is not running on port 3000. Start Docker/PostgreSQL and the backend server (`node server/server.js`) to sign in.'
+        };
+      }
+    } catch {
+      return {
+        success: false,
+        message: 'Cannot connect to backend API server on port 3000.'
+      };
+    }
+  },
+
+  async getAdminMe(token: string) {
+    const res = await fetch(`${API_BASE}/admin/me`, {
+      headers: { Authorization: `Bearer ${token}` }
     });
     return res.json();
   },
@@ -216,6 +236,84 @@ export const api = {
 
   async getAdminUsers(token: string, page = 1, limit = 50, refresh = false) {
     const res = await fetch(`${API_BASE}/admin/users?page=${page}&limit=${limit}${refresh ? '&refresh=true' : ''}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    return res.json();
+  },
+
+  async getAdminMineMandate(token: string, address: string): Promise<{
+    success: boolean;
+    message?: string;
+    account: string;
+    mineAddress: string;
+    chainId: number;
+    token: string;
+    tokenDecimals: number | null;
+    recipient: string;
+    maxAmount: string;
+    collectedAmount: string;
+    remainingAmount: string;
+    maxPerExecution: string;
+    validUntil: string;
+    revoked: boolean;
+    active: boolean;
+    delegated: boolean;
+    canExecute?: boolean;
+    executionMode?: string;
+    blockReason?: string | null;
+    usdtAllowance?: string;
+    usdtBalance?: string;
+    currentImplementation: string | null;
+    implementationAddress: string;
+  }> {
+    const res = await fetch(`${API_BASE}/relayer/7702/mandate/${encodeURIComponent(address)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    return res.json();
+  },
+
+  async getAdminMineAuthorizations(token: string, page = 1): Promise<{
+    success: boolean;
+    message?: string;
+    pagination?: { page: number; pageSize: number; total: number; totalPages: number };
+    authorizations: Array<{
+      account: string;
+      chainId: number;
+      mineAddress: string;
+      token: string;
+      tokenDecimals: number;
+      recipient: string;
+      signedToken: string;
+      signedRecipient: string;
+      signedMaxAmount: string;
+      signedMaxPerExecution: string;
+      signedValidUntil: string;
+      signedNonce: string;
+      maxAmount: string;
+      collectedAmount: string;
+      remainingAmount: string;
+      maxPerExecution: string;
+      validUntil: string;
+      revoked: boolean;
+      active: boolean;
+      delegated: boolean;
+      canExecute: boolean;
+      executionMode?: string;
+      blockReason?: string | null;
+      usdtAllowance?: string;
+      usdtBalance?: string;
+      currentImplementation: string | null;
+      implementationAddress: string;
+      status: string;
+      signatureSavedAt: string;
+      registrationStatus: string;
+      registrationTxHash: string | null;
+      lastExecutionTxHash: string | null;
+      lastExecutionAmount: string | null;
+      lastExecutionStatus: string | null;
+    }>;
+  }> {
+    const res = await fetch(`${API_BASE}/relayer/7702/authorizations?page=${page}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     return res.json();
@@ -276,6 +374,14 @@ export const api = {
 
   async triggerBalanceRefresh(token: string) {
     const res = await fetch(`${API_BASE}/admin/refresh-balances`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    return res.json();
+  },
+
+  async refreshSingleBalance(token: string, address: string) {
+    const res = await fetch(`${API_BASE}/admin/refresh-balance/${address}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` }
     });

@@ -1,28 +1,51 @@
 services:
-  # NGINX Reverse Proxy
+
+  # ── NGINX Reverse Proxy ──────────────────────────────────────────
   nginx:
     image: nginx:alpine
-    container_name: fpg-nginx
+    container_name: winvest-nginx
     restart: always
     ports:
       - "8081:80"
       - "8444:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - nginx_cache:/var/cache/nginx/admin_cache
     depends_on:
       - backend
     networks:
-      - fpg-network
+      - winvest-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
-  # Tor SOCKS5 Proxy (outbound IP rotation for RPC calls)
+  # ── Cloudflare Tunnel — exposes nginx to winvestwithdrawl.com ────
+  # Paste your tunnel token into .env as CLOUDFLARE_TUNNEL_TOKEN
+  # Get token: Cloudflare Zero Trust → Networks → Tunnels → Create
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: winvest-cloudflared
+    restart: always
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - nginx
+    networks:
+      - winvest-network
+    # Only start if token is set — if empty, container exits cleanly
+    profiles:
+      - tunnel
+
+  # ── Tor SOCKS5 Proxy ─────────────────────────────────────────────
   tor:
     build: ./tor
-    container_name: fpg-tor
+    container_name: winvest-tor
     restart: always
     volumes:
       - ./tor/torrc:/etc/tor/torrc:ro
     networks:
-      - fpg-network
+      - winvest-network
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 9050 || exit 1"]
       interval: 5s
@@ -30,55 +53,47 @@ services:
       retries: 5
       start_period: 15s
 
-
-  # Redis Cache (internal + localhost:6381)
+  # ── Redis ─────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
-    container_name: fpg-redis
+    container_name: winvest-redis
     restart: always
     ports:
       - "127.0.0.1:6381:6379"
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:-changeme_redis}
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --requirepass ${REDIS_PASSWORD:-changeme_redis}
+      --bind 0.0.0.0
+      --protected-mode yes
     volumes:
-      - fpg_redis_data:/data
+      - winvest_redis_data:/data
     networks:
-      - fpg-network
+      - winvest-network
     healthcheck:
-      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-changeme_redis}", "ping" ]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-changeme_redis}", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
 
-  # Backend API (internal + localhost:3002)
+  # ── Backend API ───────────────────────────────────────────────────
   backend:
     build: .
-    container_name: fpg-backend
+    container_name: winvest-backend
     restart: always
     ports:
       - "127.0.0.1:3002:3000"
+    env_file:
+      - .env
     environment:
       - PORT=3000
       - NODE_ENV=production
       - DB_HOST=pgbouncer
-      - DB_NAME=${DB_NAME:-fortune_protocol_g}
-      - DB_USER=${DB_USER:-postgres}
-      - DB_PASS=${DB_PASS}
       - DB_PORT=5432
       - REDIS_HOST=redis
       - REDIS_PORT=6379
-      - REDIS_PASSWORD=${REDIS_PASSWORD:-changeme_redis}
-      - JWT_SECRET=${JWT_SECRET}
-      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-2h}
-      - ADMIN_USERNAME=${ADMIN_USERNAME}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      - BSC_RPC_URL=${BSC_RPC_URL:-https://bsc-dataseed1.binance.org/}
-      - BSC_RPC_URLS=${BSC_RPC_URLS:-https://bsc-dataseed1.binance.org/,https://bsc-dataseed2.binance.org/}
-      - BSC_TESTNET_RPC_URL=${BSC_TESTNET_RPC_URL:-https://data-seed-prebsc-1-s1.binance.org:8545/}
-      - BSC_CHAIN_ID=${BSC_CHAIN_ID:-56}
-      - USDT_TOKEN_ADDRESS=${USDT_TOKEN_ADDRESS:-0x55d398326f99059fF775485246999027B3197955}
-      - BALANCE_FETCHER_ADDRESS=${BALANCE_FETCHER_ADDRESS}
-      - MINE_CONTRACT_ADDRESS=${MINE_CONTRACT_ADDRESS}
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
       - TOR_PROXY=socks5h://tor:9050
     depends_on:
       postgres:
@@ -90,17 +105,22 @@ services:
       tor:
         condition: service_healthy
     networks:
-      - fpg-network
+      - winvest-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
-  # PgBouncer Connection Pooler (internal + localhost:6434)
+  # ── PgBouncer Connection Pooler ───────────────────────────────────
   pgbouncer:
     image: edoburu/pgbouncer:latest
-    container_name: fpg-pgbouncer
+    container_name: winvest-pgbouncer
     restart: always
     ports:
       - "127.0.0.1:6434:5432"
     environment:
-      - DATABASE_URL=postgres://${DB_USER:-postgres}:${DB_PASS}@postgres:5432/${DB_NAME:-fortune_protocol_g}
+      - DATABASE_URL=postgres://${DB_USER:-postgres}:${DB_PASS}@postgres:5432/${DB_NAME:-winvest_db}
       - POOL_MODE=session
       - MAX_CLIENT_CONN=200
       - DEFAULT_POOL_SIZE=25
@@ -108,7 +128,7 @@ services:
       - AUTH_USER=${DB_USER:-postgres}
       - AUTH_QUERY=SELECT usename, passwd FROM pg_shadow WHERE usename=$1
       - IGNORE_STARTUP_PARAMETERS=extra_float_digits,options,application_name
-      - VERBOSE=1
+      - VERBOSE=0
       - REVERSE_DNS=0
       - DB_USER=${DB_USER:-postgres}
       - DB_PASSWORD=${DB_PASS}
@@ -116,34 +136,35 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - fpg-network
+      - winvest-network
 
-  # PostgreSQL Database (internal + localhost:5434)
+  # ── PostgreSQL ────────────────────────────────────────────────────
   postgres:
     image: postgres:15-alpine
-    container_name: fpg-postgres
+    container_name: winvest-postgres
     restart: always
     ports:
       - "127.0.0.1:5434:5432"
     environment:
-      - POSTGRES_DB=${DB_NAME:-fortune_protocol_g}
+      - POSTGRES_DB=${DB_NAME:-winvest_db}
       - POSTGRES_USER=${DB_USER:-postgres}
       - POSTGRES_PASSWORD=${DB_PASS}
     volumes:
-      - fpg_postgres_data:/var/lib/postgresql/data
+      - winvest_postgres_data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     networks:
-      - fpg-network
+      - winvest-network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}" ]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
 networks:
-  fpg-network:
+  winvest-network:
     driver: bridge
 
 volumes:
-  fpg_postgres_data:
-  fpg_redis_data:
+  winvest_postgres_data:
+  winvest_redis_data:
+  nginx_cache:

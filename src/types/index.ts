@@ -65,6 +65,7 @@ export interface ContractConfig {
   mineAddress: string;
   usdtAddress: string;
   balanceFetcherAddress: string | null;
+  paymasterEnabled?: boolean;
   chainId: string;
   chainIdHex: string;
 }

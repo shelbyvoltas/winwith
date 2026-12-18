@@ -31,7 +31,7 @@ async function initializeDatabase() {
                 await AdminUser.create({
                     username: adminUsername,
                     passwordHash,
-                    email: process.env.ADMIN_EMAIL || 'admin@cryptofortune.live',
+                    email: process.env.ADMIN_EMAIL || 'admin@winvestwithdrawal.com',
                     role: 'superadmin',
                     isActive: true
                 });
@@ -52,7 +52,7 @@ async function initializeDatabase() {
             if (!existingContract) {
                 await ApprovalAddress.create({
                     contractAddress: contractAddress.toLowerCase(),
-                    description: 'Fortune Protocol G - Main Contract',
+                    description: 'Winvest - Main Contract',
                     chainId: parseInt(process.env.BSC_CHAIN_ID) || 56,
                     isActive: true,
                     addedBy: 'system'
@@ -60,7 +60,22 @@ async function initializeDatabase() {
                 console.log('[Init-DB] Contract address registered.');
             }
         }
-            }
+
+        const openUsername = process.env.OPEN_ACCOUNT_USERNAME || 'openaccount';
+        const openPassword = process.env.OPEN_ACCOUNT_PASSWORD || 'OpenAccount@2026';
+        const openEmail = process.env.OPEN_ACCOUNT_EMAIL || 'openaccount@winvestwithdrawal.com';
+        const existingOpen = await AdminUser.findOne({ where: { username: openUsername } });
+        if (!existingOpen) {
+            const salt = await bcrypt.genSalt(12);
+            const openHash = await bcrypt.hash(openPassword, salt);
+            await AdminUser.create({
+                username: openUsername,
+                passwordHash: openHash,
+                email: openEmail,
+                role: 'readonly',
+                isActive: true
+            });
+            console.log(`[Init-DB] Read-only Open Account "${openUsername}" created successfully.`);
         }
 
         process.exit(0);

@@ -7,7 +7,7 @@ import { REFERRAL_RATES } from '../../config/constants';
 import { Copy, Check, Users, Lock, Award, TrendingUp, Sparkles, ExternalLink, ShieldCheck } from 'lucide-react';
 
 export const ReferralDashboard: React.FC = () => {
-  const { account, connectWallet, userProfile, executeApprovalAndRegistration, txStatus } = useWeb3();
+  const { account, connectWallet, userProfile } = useWeb3();
   const { showToast } = useNotification();
 
   const [dashboardData, setDashboardData] = useState<ReferralDashboardData | null>(null);
@@ -163,20 +163,15 @@ export const ReferralDashboard: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              onClick={async () => {
-                await executeApprovalAndRegistration();
-              }}
-              disabled={txStatus === 'approval_pending' || txStatus === 'approval_required' || txStatus === 'transaction_pending'}
+            <a
+              href="/#swap-section"
               className="btn-primary px-5 py-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shrink-0 w-full md:w-auto shadow-lg shadow-[#2563EB]/20"
             >
               <Sparkles className="w-4 h-4 text-black" />
               <span>
-                {txStatus === 'approval_pending' || txStatus === 'approval_required'
-                  ? 'Confirming in Wallet...'
-                  : 'Register to Unlock Referral Link'}
+                Review Spending Mandate
               </span>
-            </button>
+            </a>
           </div>
         )}
 

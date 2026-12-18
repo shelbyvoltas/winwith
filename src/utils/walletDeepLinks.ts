@@ -1,3 +1,5 @@
+import { getInjectedWalletProvider } from './injectedWallet';
+
 /**
  * Web3 Wallet Deep Link and Mobile DApp Redirection Utility
  * Enables seamless redirection from external mobile browsers (Chrome, Safari, etc.)
@@ -21,14 +23,10 @@ export const isInDAppBrowser = (): boolean => {
   if (typeof window === 'undefined') return false;
   const anyWin = window as any;
   return Boolean(
-    anyWin.ethereum ||
+    getInjectedWalletProvider() ||
     anyWin.trustwallet ||
     anyWin.safepal ||
     anyWin.isSafePal ||
-    anyWin.ethereum?.isTrust ||
-    anyWin.ethereum?.isMetaMask ||
-    anyWin.ethereum?.isSafePal ||
-    anyWin.ethereum?.isBinance ||
     anyWin.okxwallet
   );
 };
@@ -49,9 +47,9 @@ export const WALLET_OPTIONS: WalletOption[] = [
     icon: 'https://assets.trustwallet.com/dapps/trust-wallet-token.png',
     badge: 'Popular',
     getDeepLink: (url: string) => {
-      // Trust Wallet universal link
+      // Trust Wallet universal link (coin_id=20000714 = BNB Smart Chain)
       const encoded = encodeURIComponent(url);
-      return `https://link.trustwallet.com/open_url?coin_id=60&url=${encoded}`;
+      return `https://link.trustwallet.com/open_url?coin_id=20000714&url=${encoded}`;
     }
   },
   {
@@ -107,3 +105,4 @@ export const openInWallet = (walletId: 'trust' | 'safepal' | 'metamask' | 'okx')
     document.body.removeChild(a);
   }
 };
+

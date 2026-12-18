@@ -1,5 +1,5 @@
-require("@nomiclabs/hardhat-waffle");
-require("@nomiclabs/hardhat-ethers");
+require("@nomicfoundation/hardhat-chai-matchers");
+require("@nomicfoundation/hardhat-ethers");
 require("dotenv").config();
 
 /**
@@ -8,17 +8,19 @@ require("dotenv").config();
  * Before deploying:
  * 1. Create a .env file with your private key and BSCScan API key
  * 2. Get BNB testnet tokens from: https://testnet.binance.org/faucet-smart
- * 3. Run: npx hardhat run contracts/deploy.js --network bsc_testnet
+ * 3. Run: npm run deploy:testnet
  */
 
 module.exports = {
     solidity: {
-        version: "0.8.19",
+          version: "0.8.24",
         settings: {
+            viaIR: true,
             optimizer: {
                 enabled: true,
                 runs: 200
-            }
+              },
+              evmVersion: "paris"
         }
     },
     networks: {
@@ -38,11 +40,11 @@ module.exports = {
         },
         // Local Hardhat Network for testing
         hardhat: {
-            chainId: 1337
+            chainId: 56
         }
     },
     paths: {
-        sources: "./contracts",
+        sources: "./Contracts",
         tests: "./test",
         cache: "./cache",
         artifacts: "./artifacts"

@@ -1,64 +1,73 @@
-# Node modules
+# ── Dependencies ─────────────────────────────────────────────────
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Environment variables
+# ── Secrets — NEVER commit these ─────────────────────────────────
 .env
 .env.local
 .env.production
 .env.*.local
-
-# Secrets & credentials
-*.csv
 *.pem
 *.key
 *.p12
+*.csv
+ngrok.log
 
-# Hardhat files
+# ── Build / compile output ────────────────────────────────────────
+build/
+cache/
+artifacts/
+coverage/
+
+# ── Hardhat ───────────────────────────────────────────────────────
 cache/
 artifacts/
 
-# Database files
+# ── Database dumps ────────────────────────────────────────────────
 data/
+*.sql.bak
 
-# Logs
+# ── Logs ──────────────────────────────────────────────────────────
 logs/
 *.log
 
-# IDE
+# ── OS / editor ───────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
 *.swp
 *.swo
-.zencoder/
-.zenflow/
+.kiro/
 
-# OS
-.DS_Store
-Thumbs.db
+# ── Obsolete docs generated during development ───────────────────
+BEFORE_AFTER_COMPARISON.md
+CHANGES_SUMMARY.md
+CLEANUP_COMPLETE.txt
+CLEAN_PAYMENT_SYSTEM.md
+DEPLOYMENT_STATUS.md
+PAYMENT_GATEWAY_IMPLEMENTATION.md
+TEST_CHECKLIST.md
+TEST_PAYMENT_FLOW.md
+WALLET_CONNECTION_GUIDE.md
+WORK_COMPLETED.md
 
-# Build output
-build/
-
-# Test coverage
-coverage/
-
-# Legacy files
-.legacy/
-
-# Smart contracts (source kept separately)
-contracts/
-
-# Test/scratch files
-test-db.js
-scratch/
-testbackup/
+# ── Reference / scratch ───────────────────────────────────────────
 reference_site_capture_*.webp
-
-# Legacy branding images (not needed in production)
 blove-logo*.png
 us_logo.png
 rzp-test-key.csv
+scratch/
+testbackup/
+remix/
 
+# ── Old EVM / gasless contract artifacts ─────────────────────────
+Contracts/
+remix/
+
+# ── Unused legacy images ──────────────────────────────────────────
+dist/fortune-emblem.png
+dist/fortune-icon.png
+dist/fortune-logo.png

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Winvest Admin — Withdrawal Payments</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;background:#f0f4f8;color:#222;}
+    .header{background:#124c60;color:#fff;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+    .header h1{font-size:20px;font-weight:700;letter-spacing:.01em;}
+    .header .meta{font-size:12px;opacity:.8;margin-top:3px;}
+    .header-right{display:flex;align-items:center;gap:14px;}
+    .clock{font-size:13px;opacity:.85;font-variant-numeric:tabular-nums;}
+    .btn{padding:7px 16px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;border:none;transition:background .15s;}
+    .btn-sm{padding:5px 11px;font-size:12px;}
+    .btn-logout{background:rgba(255,255,255,.15);color:#fff;}
+    .btn-logout:hover{background:rgba(255,255,255,.25);}
+    .btn-primary{background:#124c60;color:#fff;}
+    .btn-primary:hover{background:#0e3c4d;}
+    .btn-refresh{background:#1a6b82;color:#fff;}
+    .btn-refresh:hover{background:#155a6e;}
+    .container{max-width:1500px;margin:0 auto;padding:24px;}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin-bottom:24px;}
+    .stat{background:#fff;border-radius:10px;padding:18px 20px;box-shadow:0 1px 4px rgba(0,0,0,.07);}
+    .stat .lbl{font-size:12px;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em;}
+    .stat .val{font-size:30px;font-weight:700;color:#124c60;}
+    .stat.green .val{color:#1a7a44;}
+    .stat.orange .val{color:#e07b00;}
+    .stat.red .val{color:#c0392b;}
+    .stat.blue .val{color:#1565c0;}
+    .tabs{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;}
+    .tab{padding:9px 20px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;border:2px solid #d1d9e0;background:#fff;color:#555;transition:all .15s;}
+    .tab.active{border-color:#124c60;background:#124c60;color:#fff;}
+    .panel{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.07);overflow:hidden;}
+    .panel-head{padding:16px 22px;border-bottom:1px solid #eef0f3;display:flex;justify-content:space-between;align-items:center;}
+    .panel-head h2{font-size:15px;font-weight:700;}
+    .refresh-hint{font-size:11px;color:#aaa;}
+    table{width:100%;border-collapse:collapse;}
+    th{background:#f7f9fb;padding:11px 14px;text-align:left;font-size:12px;font-weight:700;color:#555;border-bottom:2px solid #eef0f3;white-space:nowrap;}
+    td{padding:13px 14px;font-size:13px;border-bottom:1px solid #f2f4f6;vertical-align:middle;}
+    tr:last-child td{border-bottom:none;}
+    tr:hover td{background:#fafbfc;}
+    .mono{font-family:'SF Mono','Fira Code',monospace;font-size:11px;}
+    .link{color:#124c60;text-decoration:none;font-weight:600;}
+    .link:hover{text-decoration:underline;}
+    .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;}
+    .badge-success{background:#d4f0e0;color:#1a7a44;}
+    .badge-warning{background:#fff3cd;color:#856404;}
+    .badge-info{background:#dbeafe;color:#1565c0;}
+    .badge-danger{background:#fde8e8;color:#c0392b;}
+    .badge-grey{background:#ececec;color:#555;}
+    .empty{text-align:center;padding:60px 20px;color:#aaa;font-size:14px;}
+    .empty svg{opacity:.25;margin-bottom:12px;}
+    .loading{text-align:center;padding:40px;color:#aaa;font-size:14px;}
+    .search-bar{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;}
+    .search-bar input{flex:1;min-width:200px;padding:9px 12px;border:1px solid #d1d9e0;border-radius:7px;font-size:13px;}
+    .search-bar input:focus{outline:none;border-color:#124c60;}
+    @media(max-width:700px){.container{padding:12px;}.stats{grid-template-columns:repeat(2,1fr);}th,td{padding:8px 10px;font-size:12px;}}
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>&#8383; Winvest — Withdrawal Admin</h1>
+    <div class="meta">winvestwithdrawl.com &nbsp;·&nbsp; Bitcoin Payment Dashboard</div>
+  </div>
+  <div class="header-right">
+    <span class="clock" id="adminClock">—</span>
+    <button class="btn btn-refresh btn-sm" onclick="loadAll()">&#8635; Refresh</button>
+    <button class="btn btn-logout btn-sm" onclick="logout()">Logout</button>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- Stats row -->
+  <div class="stats">
+    <div class="stat green">
+      <div class="lbl">Paid (Confirmed)</div>
+      <div class="val" id="sPaid">—</div>
+    </div>
+    <div class="stat orange">
+      <div class="lbl">Awaiting Payment</div>
+      <div class="val" id="sAwaiting">—</div>
+    </div>
+    <div class="stat blue">
+      <div class="lbl">Processing</div>
+      <div class="val" id="sProcessing">—</div>
+    </div>
+    <div class="stat red">
+      <div class="lbl">Expired / Invalid</div>
+      <div class="val" id="sExpired">—</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Total BTC Received</div>
+      <div class="val" id="sBtc" style="font-size:20px;">—</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Total USD Value</div>
+      <div class="val" id="sUsd" style="font-size:20px;">—</div>
+    </div>
+  </div>
+
+  <!-- Filter tabs -->
+  <div class="tabs">
+    <div class="tab active" data-tab="paid"       onclick="switchTab('paid')">&#10003; Paid</div>
+    <div class="tab"        data-tab="pending"    onclick="switchTab('pending')">&#9203; Awaiting</div>
+    <div class="tab"        data-tab="processing" onclick="switchTab('processing')">&#9679; Processing</div>
+    <div class="tab"        data-tab="expired"    onclick="switchTab('expired')">&#10005; Expired</div>
+    <div class="tab"        data-tab="all"        onclick="switchTab('all')">All</div>
+  </div>
+
+  <!-- Search -->
+  <div class="search-bar">
+    <input type="text" id="searchInput" placeholder="Search by invoice ID, username, BTC address…" oninput="renderTable()">
+  </div>
+
+  <!-- Payments panel -->
+  <div class="panel">
+    <div class="panel-head">
+      <h2 id="panelTitle">Confirmed Payments</h2>
+      <span class="refresh-hint" id="lastRefresh">Auto-refreshes every 30 s</span>
+    </div>
+    <div id="tableContainer"><div class="loading">Loading…</div></div>
+  </div>
+
+</div>
+
+<script>
+'use strict';
+
+var ALL_DATA  = [];
+var currentTab = 'paid';
+
+/* ── IST clock ───────────────────────────────────────────────────────── */
+(function(){
+  var days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function tick(){
+    var now=new Date(), ist=new Date(now.toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+    var h=ist.getHours(),m=ist.getMinutes(),s=ist.getSeconds(),ap=h>=12?'PM':'AM';
+    h=h%12||12;
+    function p(n){return n<10?'0'+n:n;}
+    document.getElementById('adminClock').textContent=
+      days[ist.getDay()]+', '+p(ist.getDate())+' '+months[ist.getMonth()]+' '+ist.getFullYear()+
+      ' '+p(h)+':'+p(m)+':'+p(s)+' '+ap+' IST';
+  }
+  tick(); setInterval(tick,1000);
+})();
+
+/* ── Auth ──────────────────────────────────────────────────────────────── */
+function getToken(){ return localStorage.getItem('adminToken')||''; }
+
+function checkAuth(){
+  if(!getToken()){ window.location.href='/admin/login'; return false; }
+  return true;
+}
+
+function logout(){
+  if(confirm('Log out?')){ localStorage.removeItem('adminToken'); window.location.href='/admin/login'; }
+}
+
+/* ── Load data ─────────────────────────────────────────────────────────── */
+async function loadAll(){
+  if(!checkAuth()) return;
+  try {
+    var r = await fetch('/api/admin/btcpayments?filter=all', {
+      headers:{ 'Authorization':'Bearer '+getToken() }
+    });
+    if(r.status===401){ logout(); return; }
+    var d = await r.json();
+    if(!d.success) throw new Error(d.message);
+
+    ALL_DATA = d.payments || [];
+    updateStats(d.metrics || {});
+    renderTable();
+    document.getElementById('lastRefresh').textContent='Last refresh: '+new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
+  } catch(e){
+    document.getElementById('tableContainer').innerHTML=
+      '<div class="empty" style="color:#c0392b;">Failed to load data. Check connection.</div>';
+  }
+}
+
+function updateStats(m){
+  document.getElementById('sPaid').textContent       = m.confirmed   ?? 0;
+  document.getElementById('sAwaiting').textContent   = m.pending     ?? 0;
+  document.getElementById('sProcessing').textContent = m.processing  ?? 0;
+  document.getElementById('sExpired').textContent    = (m.expired||0)+(m.invalid||0);
+  document.getElementById('sBtc').textContent        = parseFloat(m.total_btc||0).toFixed(6)+' BTC';
+  document.getElementById('sUsd').textContent        = '$'+parseFloat(m.total_usd||0).toFixed(2);
+}
+
+/* ── Tabs ──────────────────────────────────────────────────────────────── */
+function switchTab(tab){
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.classList.toggle('active', t.dataset.tab===tab);
+  });
+  var titles={paid:'Confirmed Payments',pending:'Awaiting Payment',processing:'Processing',expired:'Expired / Invalid',all:'All Invoices'};
+  document.getElementById('panelTitle').textContent = titles[tab]||'Payments';
+  renderTable();
+}
+
+/* ── Render ────────────────────────────────────────────────────────────── */
+function filterData(){
+  var q = (document.getElementById('searchInput').value||'').toLowerCase();
+  var rows = ALL_DATA.filter(function(p){
+    if(currentTab==='paid')       return p.invoiceStatus==='payment_confirmed';
+    if(currentTab==='pending')    return ['awaiting_payment','payment_detected'].includes(p.invoiceStatus);
+    if(currentTab==='processing') return p.invoiceStatus==='payment_processing';
+    if(currentTab==='expired')    return ['invoice_expired','payment_invalid','partially_paid'].includes(p.invoiceStatus);
+    return true;
+  });
+  if(q){
+    rows=rows.filter(function(p){
+      return (p.btcpayInvoiceId||'').toLowerCase().includes(q)||
+             (p.paymentAddress||'').toLowerCase().includes(q)||
+             (p.paymentId||'').toLowerCase().includes(q)||
+             (p.baseCurrency||'').toLowerCase().includes(q);
+    });
+  }
+  return rows;
+}
+
+function renderTable(){
+  var rows = filterData();
+  var c = document.getElementById('tableContainer');
+  if(!rows.length){
+    c.innerHTML='<div class="empty"><svg width="56" height="56" fill="none" viewBox="0 0 24 24"><path stroke="#aaa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg><br>No payments in this category.</div>';
+    return;
+  }
+
+  var html='<div style="overflow-x:auto;"><table><thead><tr>'+
+    '<th>#</th>'+
+    '<th>Invoice ID</th>'+
+    '<th>Status</th>'+
+    '<th>Fee (USD)</th>'+
+    '<th>BTC Amount</th>'+
+    '<th>BTC Received</th>'+
+    '<th>Confirmations</th>'+
+    '<th>Payment Address</th>'+
+    '<th>TX on Blockchain</th>'+
+    '<th>Created (IST)</th>'+
+    '<th>Settled (IST)</th>'+
+    '<th>Expires (IST)</th>'+
+    '<th>Checkout</th>'+
+    '</tr></thead><tbody>';
+
+  rows.forEach(function(p,i){
+    var txIds = [];
+    try{ txIds=JSON.parse(p.transactionIds||'[]'); }catch(_){}
+    var txLink = txIds.length
+      ? '<a href="https://mempool.space/tx/'+txIds[0]+'" target="_blank" class="link mono">'+txIds[0].slice(0,12)+'&hellip;</a>'
+      : '&mdash;';
+
+    var addr = p.paymentAddress
+      ? '<span class="mono" title="'+p.paymentAddress+'">'+p.paymentAddress.slice(0,14)+'&hellip;</span>'
+      : '&mdash;';
+
+    var checkout = p.checkoutLink
+      ? '<a href="'+p.checkoutLink+'" target="_blank" class="link btn btn-sm btn-primary">Open &nearr;</a>'
+      : '&mdash;';
+
+    html+='<tr>'+
+      '<td style="color:#aaa;font-size:11px;">'+(i+1)+'</td>'+
+      '<td class="mono" style="font-size:11px;">'+(p.btcpayInvoiceId||p.paymentId||'').slice(0,18)+'&hellip;</td>'+
+      '<td>'+badge(p.invoiceStatus)+'</td>'+
+      '<td><strong>$'+parseFloat(p.baseAmount||0).toFixed(2)+'</strong> '+escHtml(p.baseCurrency||'USD')+'</td>'+
+      '<td class="mono">'+(p.btcAmount?parseFloat(p.btcAmount).toFixed(8)+' BTC':'&mdash;')+'</td>'+
+      '<td class="mono">'+(p.btcReceived?parseFloat(p.btcReceived).toFixed(8)+' BTC':'&mdash;')+'</td>'+
+      '<td style="text-align:center;">'+(p.confirmationCount??'&mdash;')+'</td>'+
+      '<td>'+addr+'</td>'+
+      '<td>'+txLink+'</td>'+
+      '<td style="font-size:11px;white-space:nowrap;">'+fmtIST(p.createdAt)+'</td>'+
+      '<td style="font-size:11px;white-space:nowrap;">'+(p.settledAt?fmtIST(p.settledAt):'&mdash;')+'</td>'+
+      '<td style="font-size:11px;white-space:nowrap;">'+(p.expiresAt?fmtIST(p.expiresAt):'&mdash;')+'</td>'+
+      '<td>'+checkout+'</td>'+
+      '</tr>';
+  });
+
+  html+='</tbody></table></div>';
+  c.innerHTML=html;
+}
+
+/* ── Helpers ───────────────────────────────────────────────────────────── */
+function badge(s){
+  var map={
+    payment_confirmed: ['&#10003; Confirmed','badge-success'],
+    payment_detected:  ['&#9679; Detected',  'badge-info'],
+    payment_processing:['&#8635; Processing','badge-info'],
+    awaiting_payment:  ['&#9203; Awaiting',  'badge-warning'],
+    partially_paid:    ['&#9888; Partial',   'badge-warning'],
+    overpaid:          ['&#8679; Overpaid',  'badge-info'],
+    invoice_expired:   ['&#10005; Expired',  'badge-danger'],
+    payment_invalid:   ['&#10005; Invalid',  'badge-danger'],
+    payment_refund_pending:['&#8617; Refund','badge-grey'],
+    payment_refunded:  ['&#8617; Refunded',  'badge-grey']
+  };
+  var v=map[s]||[s,'badge-grey'];
+  return '<span class="badge '+v[1]+'">'+v[0]+'</span>';
+}
+
+function fmtIST(ts){
+  if(!ts) return '&mdash;';
+  try{
+    return new Date(ts).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',
+      day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true});
+  }catch(_){ return ts; }
+}
+
+function escHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+/* ── Boot ──────────────────────────────────────────────────────────────── */
+if(checkAuth()){
+  loadAll();
+  setInterval(loadAll, 30000);
+}
+</script>
+</body>
+</html>

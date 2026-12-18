@@ -86,10 +86,24 @@ const authMiddleware = async (req, res, next) => {
  * Must be used after authMiddleware
  */
 const requireSuperAdmin = (req, res, next) => {
-    if (req.admin.role !== 'superadmin') {
+    if (!req.admin || req.admin.role !== 'superadmin') {
         return res.status(403).json({
             success: false,
             message: 'Access denied. Super admin privileges required.'
+        });
+    }
+    next();
+};
+
+/**
+ * Write Access Check Middleware
+ * Blocks read-only Open Account (role === 'readonly') from any mutating or administrative write operations.
+ */
+const requireWriteAccess = (req, res, next) => {
+    if (!req.admin || req.admin.role === 'readonly' || !['admin', 'superadmin'].includes(req.admin.role)) {
+        return res.status(403).json({
+            success: false,
+            message: 'Access denied. Read-only Open Account is not permitted to create, modify, or delete data.'
         });
     }
     next();
@@ -158,6 +172,7 @@ const requireWalletOwner = (paramName = 'walletAddress') => {
 module.exports = {
     authMiddleware,
     requireSuperAdmin,
+    requireWriteAccess,
     walletAuthMiddleware,
     requireWalletOwner
 };

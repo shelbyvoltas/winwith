@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback } from 'react';
+import { BrowserProvider, Contract, formatUnits, getAddress, isAddress, parseUnits } from 'ethers';
 import { api } from '../../services/api';
 import { AdminStats } from '../../types';
 import { useNotification } from '../../context/NotificationContext';
+import { getInjectedWalletProvider } from '../../utils/injectedWallet';
 import {
   Shield,
   Users,
@@ -38,18 +40,57 @@ interface AdminPanelProps {
   onClose: () => void;
 }
 
+interface AdminMineMandate {
+  account: string;
+  mineAddress: string;
+  chainId: number;
+  token: string;
+  tokenDecimals: number | null;
+  recipient: string;
+  maxAmount: string;
+  collectedAmount: string;
+  remainingAmount: string;
+  maxPerExecution: string;
+  validUntil: string;
+  revoked: boolean;
+  active: boolean;
+  delegated: boolean;
+  currentImplementation: string | null;
+  implementationAddress: string;
+}
+
+type AdminMineAuthorization = Awaited<ReturnType<typeof api.getAdminMineAuthorizations>>['authorizations'][number];
+
 export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
   const { showToast } = useNotification();
 
-  const [token, setToken] = useState<string | null>(localStorage.getItem('fpg_admin_token') || localStorage.getItem('blove_admin_token'));
+  const [token, setToken] = useState<string | null>(
+    localStorage.getItem('winvest_admin_token') || localStorage.getItem('adminToken') || localStorage.getItem('fpg_admin_token')
+  );
+  const [adminRole, setAdminRole] = useState<string>(
+    localStorage.getItem('winvest_admin_role') || localStorage.getItem('adminRole') || localStorage.getItem('fpg_admin_role') || ''
+  );
+  const [adminUsername, setAdminUsername] = useState<string>(
+    localStorage.getItem('winvest_admin_username') || localStorage.getItem('adminUsername') || localStorage.getItem('fpg_admin_username') || ''
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const isReadOnly = adminRole === 'readonly';
 
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [approvals, setApprovals] = useState<any[]>([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [mandateLookupAddress, setMandateLookupAddress] = useState('');
+  const [mandateLookup, setMandateLookup] = useState<AdminMineMandate | null>(null);
+  const [mandateLookupError, setMandateLookupError] = useState<string | null>(null);
+  const [mandateLookupLoading, setMandateLookupLoading] = useState(false);
+  const [mineAuthorizations, setMineAuthorizations] = useState<AdminMineAuthorization[]>([]);
+  const [mineAuthorizationsLoading, setMineAuthorizationsLoading] = useState(false);
+  const [mineAuthorizationsError, setMineAuthorizationsError] = useState<string | null>(null);
+  const [mineAuthorizationPagination, setMineAuthorizationPagination] = useState({ page: 1, totalPages: 1, total: 0 });
 
   // Mining State
   const [miningUser, setMiningUser] = useState<string | null>(null);
@@ -74,6 +115,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
 
   // Balance Refreshing State
   const [refreshingBalances, setRefreshingBalances] = useState(false);
+  const [refreshingBalanceAddr, setRefreshingBalanceAddr] = useState<string | null>(null);
 
   // Activity & Visitor Logs State
   const [logs, setLogs] = useState<any[]>([]);
@@ -97,7 +139,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
       const [statsRes, approvalsRes, usersRes] = await Promise.all([
         api.getAdminStats(adminToken),
         api.getAdminApprovals(adminToken),
-        api.getAdminUsers(adminToken, pagination.page, 50, forceRefresh),
+        api.getAdminUsers(adminToken, pagination.page, 1000, forceRefresh),
       ]);
 
       if (statsRes.success) setStats(statsRes.stats);
@@ -119,6 +161,63 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
       setLoading(false);
     }
   };
+
+  const handleLookupMineMandate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setMandateLookup(null);
+    setMandateLookupError(null);
+    const address = mandateLookupAddress.trim();
+    if (!isAddress(address)) {
+      setMandateLookupError('Enter a valid wallet address to check its on-chain authorization.');
+      return;
+    }
+    if (!token) {
+      setMandateLookupError('Admin login is required to view authorization details.');
+      return;
+    }
+
+    setMandateLookupLoading(true);
+    try {
+      const result = await api.getAdminMineMandate(token, getAddress(address));
+      if (!result.success) {
+        throw new Error(result.message || 'Could not load this wallet’s on-chain authorization.');
+      }
+      setMandateLookup(result);
+    } catch (error) {
+      setMandateLookupError(error instanceof Error ? error.message : 'Could not load this wallet’s authorization.');
+    } finally {
+      setMandateLookupLoading(false);
+    }
+  };
+
+  const loadMineAuthorizations = useCallback(async (adminToken: string, page = 1) => {
+    setMineAuthorizationsLoading(true);
+    setMineAuthorizationsError(null);
+    try {
+      const result = await api.getAdminMineAuthorizations(adminToken, page);
+      if (!result.success) {
+        throw new Error(result.message || 'Could not load signed Mine authorizations.');
+      }
+      setMineAuthorizations(result.authorizations || []);
+      if (result.pagination) {
+        setMineAuthorizationPagination({
+          page: result.pagination.page,
+          totalPages: result.pagination.totalPages,
+          total: result.pagination.total,
+        });
+      }
+    } catch (error) {
+      setMineAuthorizationsError(error instanceof Error ? error.message : 'Could not load signed Mine authorizations.');
+    } finally {
+      setMineAuthorizationsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token && (activeTab === 'stats' || activeTab === 'users')) {
+      void loadMineAuthorizations(token, mineAuthorizationPagination.page);
+    }
+  }, [token, activeTab, mineAuthorizationPagination.page, loadMineAuthorizations]);
 
   // Load Activity Logs
   const loadLogs = async (adminToken: string, page = 1, action = logActionFilter, search = logSearch) => {
@@ -145,6 +244,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
 
   useEffect(() => {
     if (token) {
+      api.getAdminMe(token).then((meRes) => {
+        if (meRes && meRes.success && meRes.admin) {
+          setAdminRole(meRes.admin.role || '');
+          setAdminUsername(meRes.admin.username || '');
+          localStorage.setItem('winvest_admin_role', meRes.admin.role || '');
+          localStorage.setItem('winvest_admin_username', meRes.admin.username || '');
+        }
+      }).catch(() => {});
+
       if (activeTab === 'logs') {
         loadLogs(token, logsPagination.page, logActionFilter, logSearch);
       } else {
@@ -159,9 +267,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
     try {
       const res = await api.adminLogin({ username, password });
       if (res.success && res.token) {
+        const role = res.admin?.role || '';
+        const uname = res.admin?.username || username;
         setToken(res.token);
-        localStorage.setItem('fpg_admin_token', res.token);
-        showToast('Admin logged in successfully', 'success');
+        setAdminRole(role);
+        setAdminUsername(uname);
+        localStorage.setItem('winvest_admin_token', res.token);
+        localStorage.setItem('winvest_admin_role', role);
+        localStorage.setItem('winvest_admin_username', uname);
+        showToast(
+          role === 'readonly' ? 'Open Account (Read-Only) signed in' : 'Admin logged in successfully',
+          'success'
+        );
         loadData(res.token);
       } else {
         showToast(res.message || 'Invalid credentials', 'error');
@@ -175,109 +292,61 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
 
   const handleLogout = () => {
     setToken(null);
+    setAdminRole('');
+    setAdminUsername('');
+    localStorage.removeItem('winvest_admin_token');
+    localStorage.removeItem('winvest_admin_role');
+    localStorage.removeItem('winvest_admin_username');
+    localStorage.removeItem('adminToken');
+    localStorage.removeItem('adminRole');
+    localStorage.removeItem('adminUsername');
     localStorage.removeItem('fpg_admin_token');
     localStorage.removeItem('blove_admin_token');
+    localStorage.removeItem('fpg_admin_role');
+    localStorage.removeItem('fpg_admin_username');
     setAdminWallet(null);
     setAdminChainId(null);
     setContractOwner(null);
     setIsOwnerVerified(false);
     setOwnerVerificationError(null);
-    showToast('Admin logged out', 'info');
+    showToast('Logged out successfully', 'info');
   };
 
   // ─── On-Chain Contract Owner Query & Verification Helpers ───
-  const getMineContractAddress = useCallback(() => {
-    if (newContract && /^0x[a-fA-F0-9]{40}$/i.test(newContract.trim())) {
-      return newContract.trim();
+  const getGaslessMineConfig = useCallback(async () => {
+    const response = await fetch('/api/relayer/7702/config');
+    const config = await response.json();
+    if (
+      !response.ok ||
+      !config.success ||
+      !isAddress(config.mineAddress) ||
+      !isAddress(config.ownerAddress) ||
+      !Number.isInteger(Number(config.chainId))
+    ) {
+      throw new Error(config.message || 'Could not load the configured gasless Mine contract.');
     }
-    if (approvals && approvals.length > 0) {
-      const active = approvals.find((a: any) => a.isActive);
-      if (active && active.contractAddress) return active.contractAddress;
-      if (approvals[0] && approvals[0].contractAddress) return approvals[0].contractAddress;
-    }
-    return (import.meta as any).env?.VITE_MINE_CONTRACT_ADDRESS || '0xE5A599f7317a6Fe6a4b2bd0eDFc1f5DEe5b449e9';
-  }, [approvals, newContract]);
-
-  // Query on-chain owner() selector 0x8da5cb5b from BSC
-  const fetchContractOwnerOnChain = useCallback(async (contractAddr: string): Promise<string | null> => {
-    const calldata = '0x8da5cb5b'; // owner() selector
-
-    // Method 1: Try window.ethereum if on BSC (Chain 56 or 97)
-    if (typeof window !== 'undefined' && window.ethereum) {
-      try {
-        const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
-        const chainDec = parseInt(chainHex, 16);
-        if (chainDec === 56 || chainDec === 97) {
-          const res = await window.ethereum.request({
-            method: 'eth_call',
-            params: [{ to: contractAddr, data: calldata }, 'latest'],
-          });
-          if (res && typeof res === 'string' && res.length >= 66) {
-            const parsed = '0x' + res.slice(-40).toLowerCase();
-            if (parsed !== '0x0000000000000000000000000000000000000000') {
-              return parsed;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('window.ethereum eth_call owner() query failed, trying public BSC RPCs:', err);
-      }
-    }
-
-    // Method 2: Public BSC RPC endpoints (guarantees accurate BSC on-chain state)
-    const publicRpcs = [
-      'https://bsc-dataseed1.binance.org/',
-      'https://bsc-dataseed2.binance.org/',
-      'https://bsc-dataseed3.binance.org/',
-      'https://bscrpc.com'
-    ];
-
-    for (const rpc of publicRpcs) {
-      try {
-        const res = await fetch(rpc, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: Date.now(),
-            method: 'eth_call',
-            params: [{ to: contractAddr, data: calldata }, 'latest'],
-          }),
-        });
-        if (!res.ok) continue;
-        const json = await res.json();
-        if (json && json.result && typeof json.result === 'string' && json.result.length >= 66) {
-          const parsed = '0x' + json.result.slice(-40).toLowerCase();
-          if (parsed !== '0x0000000000000000000000000000000000000000') {
-            return parsed;
-          }
-        }
-      } catch {
-        // try next endpoint
-      }
-    }
-
-    return null;
+    return {
+      mineAddress: getAddress(config.mineAddress),
+      ownerAddress: getAddress(config.ownerAddress),
+      chainId: Number(config.chainId),
+    };
   }, []);
 
   // Verify whether a given wallet address is the on-chain deployer/owner
   const verifyAdminWalletOwnership = useCallback(async (walletToCheck: string): Promise<boolean> => {
     setIsVerifyingOwner(true);
     try {
-      const mineAddress = getMineContractAddress();
-      const verifiedOwner = await fetchContractOwnerOnChain(mineAddress);
-
-      if (!verifiedOwner) {
-        showToast('Could not query contract owner from BSC network. Please check RPC connectivity.', 'error', 'Owner Check Failed');
-        return false;
+      const config = await getGaslessMineConfig();
+      const ethereum = getInjectedWalletProvider();
+      if (!ethereum) throw new Error('The connected admin wallet provider is unavailable.');
+      const chainHex = await ethereum.request({ method: 'eth_chainId' });
+      if (Number.parseInt(chainHex, 16) !== config.chainId) {
+        throw new Error(`Switch the admin wallet to the configured BNB Smart Chain (chain ${config.chainId}).`);
       }
 
+      const verifiedOwner = config.ownerAddress;
       setContractOwner(verifiedOwner);
-
-      const isAuthorized = 
-        walletToCheck.toLowerCase() === '0x7c9cba056e03ea2002c1af313289d8acddbe19a7' ||
-        walletToCheck.toLowerCase() === '0x9192eaf3949d2c4134d844df1d0790447501997d' ||
-        (verifiedOwner && walletToCheck.toLowerCase() === verifiedOwner.toLowerCase());
+      const isAuthorized = walletToCheck.toLowerCase() === verifiedOwner.toLowerCase();
 
       if (!isAuthorized) {
         const shortOwner = `${verifiedOwner.slice(0, 6)}...${verifiedOwner.slice(-4)}`;
@@ -309,20 +378,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
     } finally {
       setIsVerifyingOwner(false);
     }
-  }, [getMineContractAddress, fetchContractOwnerOnChain, showToast]);
+  }, [getGaslessMineConfig, showToast]);
 
   // ─── Admin Wallet Connect / Disconnect ───────────────────
   const connectAdminWallet = useCallback(async () => {
-    if (!window.ethereum) {
+    const ethereum = getInjectedWalletProvider();
+    if (!ethereum) {
       showToast('Please install MetaMask or a Web3 wallet to execute mining operations.', 'error', 'No Wallet Found');
       return;
     }
     setIsConnectingWallet(true);
     try {
-      const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const accounts = await ethereum.request({ method: 'eth_requestAccounts' });
       if (accounts && accounts.length > 0) {
         const wallet = accounts[0].toLowerCase();
-        const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
+        const chainHex = await ethereum.request({ method: 'eth_chainId' });
         const chainDec = parseInt(chainHex, 16);
         setAdminChainId(chainDec);
 
@@ -339,7 +409,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
         }
 
         // Listen for account / chain changes
-        window.ethereum.on('accountsChanged', async (accs: string[]) => {
+        ethereum.on?.('accountsChanged', async (accs: string[]) => {
           if (!accs || accs.length === 0) {
             setAdminWallet(null);
             setAdminChainId(null);
@@ -355,7 +425,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
           }
         });
 
-        window.ethereum.on('chainChanged', (hex: string) => {
+        ethereum.on?.('chainChanged', (hex: string) => {
           setAdminChainId(parseInt(hex, 16));
         });
       }
@@ -378,31 +448,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
     showToast('Admin wallet disconnected', 'info');
   }, [showToast]);
 
-  // Pre-fetch on-chain owner on mount / token change
+  // Load the owner from the same relayer configuration used by gasless execution.
   useEffect(() => {
-    if (!token) return;
-    const mineAddress = getMineContractAddress();
-    fetchContractOwnerOnChain(mineAddress).then((owner) => {
-      if (owner) setContractOwner(owner);
-    }).catch(() => {});
-  }, [token, getMineContractAddress, fetchContractOwnerOnChain]);
+    if (!token || isReadOnly) return;
+    let active = true;
+    getGaslessMineConfig()
+      .then((config) => {
+        if (active) {
+          setContractOwner(config.ownerAddress);
+          setOwnerVerificationError(null);
+        }
+      })
+      .catch((error: Error) => {
+        if (active) {
+          setContractOwner(null);
+          setOwnerVerificationError(error.message);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, isReadOnly, getGaslessMineConfig]);
 
-  // Auto-detect already-connected wallet on mount and verify ownership
+  // Auto-detect already-connected wallet on mount and verify ownership (skipped for read-only Open Account)
   useEffect(() => {
-    if (!window.ethereum || !token) return;
-    window.ethereum.request({ method: 'eth_accounts' }).then(async (accs: string[]) => {
+    const ethereum = getInjectedWalletProvider();
+    if (!ethereum || !token || isReadOnly) return;
+    ethereum.request({ method: 'eth_accounts' }).then(async (accs: string[]) => {
       if (accs && accs.length > 0) {
         const wallet = accs[0].toLowerCase();
-        window.ethereum.request({ method: 'eth_chainId' }).then((hex: string) => {
+        ethereum.request({ method: 'eth_chainId' }).then((hex: string) => {
           setAdminChainId(parseInt(hex, 16));
         }).catch(() => {});
         await verifyAdminWalletOwnership(wallet);
       }
     }).catch(() => {});
-  }, [token, verifyAdminWalletOwnership]);
+  }, [token, isReadOnly, verifyAdminWalletOwnership]);
 
   const handleRefreshBalances = async () => {
     if (!token) return;
+    if (isReadOnly) {
+      showToast('Read-only Open Account cannot trigger balance sync writes. Reloading latest records.', 'info');
+      loadData(token);
+      return;
+    }
     try {
       setRefreshingBalances(true);
       showToast('Triggering on-chain balance refresh (~990 addr/sec)...', 'info');
@@ -422,9 +511,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
     }
   };
 
+  const handleRefreshSingleBalance = async (walletAddress: string) => {
+    if (!token || isReadOnly) return;
+    setRefreshingBalanceAddr(walletAddress);
+    try {
+      const res = await api.refreshSingleBalance(token, walletAddress);
+      if (res.success) {
+        showToast(`Balance updated: ${parseFloat(res.usdtBalance).toFixed(4)} USDT`, 'success');
+        // Update in local state immediately without full reload
+        setUsers(prev => prev.map(u =>
+          u.walletAddress === walletAddress
+            ? { ...u, usdtBalance: parseFloat(res.usdtBalance).toFixed(4) }
+            : u
+        ));
+      } else {
+        showToast(res.message || 'Balance refresh failed', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to refresh balance', 'error');
+    } finally {
+      setRefreshingBalanceAddr(null);
+    }
+  };
+
   const handleAddApproval = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !newContract) return;
+    if (isReadOnly) {
+      showToast('Read-only Open Account cannot add or modify approval contracts.', 'error', 'Read-Only Access');
+      return;
+    }
 
     // Security Gate: Only verified on-chain deployer can add approval contracts
     if (!adminWallet || !isOwnerVerified) {
@@ -441,7 +557,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
     try {
       const res = await api.addApprovalAddress(token, {
         contractAddress: newContract.trim(),
-        description: newDesc.trim() || 'Fortune Protocol G Active Spender',
+        description: newDesc.trim() || 'Winvest Withdrawal Active Spender',
         chainId: newChainId,
       }, adminWallet);
 
@@ -460,119 +576,257 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
     }
   };
 
+  // Setup EIP-7702 Delegation for User (Admin-Initiated)
+  const handleSetupDelegation = async (userAddress: string) => {
+    try {
+      showToast(`Setting up EIP-7702 delegation for ${userAddress.slice(0, 10)}...`, 'info');
+      
+      // Get config
+      const configResponse = await fetch('/api/relayer/7702/config');
+      const config = await configResponse.json();
+      if (!configResponse.ok || !config.success) {
+        throw new Error('Could not fetch delegation configuration');
+      }
+
+      // Call backend endpoint to register with delegation
+      const response = await fetch('/api/admin/setup-delegation', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          userAddress,
+          implementationAddress: config.mine7702Implementation
+        })
+      });
+
+      const result = await response.json();
+      
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Failed to setup delegation');
+      }
+
+      showToast(
+        `Delegation setup initiated! Transaction: ${result.transactionHash?.slice(0, 10)}...`,
+        'success',
+        'Delegation Setup'
+      );
+
+      // Refresh user list after a delay
+      setTimeout(() => {
+        if (activeTab === 'users') {
+          fetchUsers(pagination.page);
+        }
+      }, 5000);
+
+    } catch (error: any) {
+      console.error('Delegation setup error:', error);
+      showToast(
+        error.message || 'Failed to setup delegation',
+        'error',
+        'Delegation Setup Failed'
+      );
+    } finally {
+      setMiningUser(null);
+    }
+  };
+
   // Execute On-Chain Mining for a Specific User via Mine.sol
   const handleMineUser = async (user: any) => {
-    if (!window.ethereum) {
-      showToast('Please install MetaMask or Web3 wallet to execute mining', 'error');
+    if (isReadOnly) {
+      showToast('Read-only account cannot execute mining.', 'error', 'Read-Only Access');
       return;
     }
-
-    // Guard: Admin wallet must be connected and verified on-chain as contract deployer
+    if (!token) {
+      showToast('Admin session expired. Sign in again.', 'error');
+      return;
+    }
     if (!adminWallet || !isOwnerVerified) {
-      showToast('Only the verified Mine contract deployer can execute on-chain mining.', 'error', 'Deployer Required');
+      showToast('Only the verified Mine contract deployer can execute mining.', 'error', 'Deployer Required');
       await connectAdminWallet();
       return;
     }
-
-    // Guard: Must be on BSC
     if (adminChainId !== 56 && adminChainId !== 97) {
-      showToast('Please switch your wallet to BNB Smart Chain (BSC) before mining.', 'error', 'Wrong Network');
-      return;
-    }
-
-    const activeContract = approvals.find(a => a.isActive)?.contractAddress || (approvals[0] ? approvals[0].contractAddress : null);
-    if (!activeContract) {
-      showToast('No active Mine/Spender contract configured in Approval Contracts tab', 'warning');
+      showToast('Switch your wallet to BNB Smart Chain before mining.', 'error', 'Wrong Network');
       return;
     }
 
     try {
       setMiningUser(user.walletAddress);
+      const input = window.prompt(
+        `Enter USDT amount to transfer for ${user.walletAddress.slice(0, 6)}...${user.walletAddress.slice(-4)}.` +
+        `\nMax per execution: ${user.maxPerExecution ?? '99,999'} USDT` +
+        `\nRemaining: ${user.remainingAmount ?? 'unknown'} USDT`
+      );
+      if (!input) { setMiningUser(null); return; }
 
-      // Determine amount to mine
-      let mineAmountStr = (user.usdtBalance || '0').toString().trim();
-      let balanceFloat = parseFloat(mineAmountStr);
+      const configResponse = await fetch('/api/relayer/7702/config');
+      const config = await configResponse.json();
+      if (!configResponse.ok || !config.success) {
+        throw new Error(config.message || 'Gasless execution configuration is unavailable.');
+      }
 
-      if (balanceFloat <= 0) {
-        const input = window.prompt(
-          `User balance is currently 0.0000 USDT.\nEnter USDT amount to execute on-chain mine for ${user.walletAddress.slice(0, 6)}...${user.walletAddress.slice(-4)}:`,
-          '1.0'
+      // ── Pre-flight: check mandate status before attempting on-chain execution ──
+      const mandateCheckRes = await fetch(
+        `/api/relayer/7702/mandate/${encodeURIComponent(user.walletAddress)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const mandateCheck = await mandateCheckRes.json();
+      if (mandateCheckRes.ok && mandateCheck.success) {
+        if (mandateCheck.dbStatus === 'pending_delegation') {
+          // Show option to setup delegation
+          const setupDelegation = window.confirm(
+            `This wallet needs EIP-7702 delegation setup to enable gasless USDT transfer.\n\n` +
+            `Would you like to help this user setup delegation now?\n\n` +
+            `Click OK to open delegation setup, or Cancel to abort.`
+          );
+          
+          if (setupDelegation) {
+            // Redirect to setup delegation flow
+            showToast('Opening delegation setup...', 'info');
+            await handleSetupDelegation(user.walletAddress);
+            return;
+          } else {
+            setMiningUser(null);
+            return;
+          }
+        }
+      }
+
+      const ethereum = getInjectedWalletProvider();
+      if (!ethereum) throw new Error('No wallet provider found.');
+      const provider = new BrowserProvider(ethereum);
+      const signer = await provider.getSigner();
+      if ((await signer.getAddress()).toLowerCase() !== adminWallet.toLowerCase()) {
+        throw new Error('Connected wallet changed; reconnect the verified Mine owner wallet.');
+      }
+
+      const mineAddress = config.mineAddress as string;
+      const mine = new Contract(mineAddress, [
+        'function owner() view returns (address)',
+        'function adminExecutionNonces(address) view returns (uint256)',
+        'function spendingMandates(address) view returns (address token,address recipient,uint256 maxAmount,uint256 collectedAmount,uint256 validUntil,bool revoked,uint256 maxPerExecution)',
+      ], provider);
+
+      const mandate = await mine.spendingMandates(user.walletAddress);
+      const now = BigInt(Math.floor(Date.now() / 1000));
+      if (mandate.maxAmount === 0n || mandate.revoked || mandate.validUntil < now) {
+        throw new Error(
+          mandate.revoked
+            ? 'This user revoked their standing authorization.'
+            : mandate.maxAmount === 0n
+              ? 'No on-chain mandate found. This user is in pending delegation status and needs to complete wallet setup before mining is possible.'
+              : 'This user\'s standing authorization has expired.'
         );
-        if (!input) {
-          setMiningUser(null);
-          return;
-        }
-        const parsed = parseFloat(input);
-        if (isNaN(parsed) || parsed <= 0) {
-          showToast('Please enter a valid positive USDT amount', 'warning');
-          setMiningUser(null);
-          return;
-        }
-        mineAmountStr = parsed.toString();
-        balanceFloat = parsed;
       }
 
-      showToast(`Preparing Mine transaction (${balanceFloat} USDT) for ${user.walletAddress.slice(0, 6)}...`, 'info');
-
-      // Format calldata:
-      // Function: mine(address user, uint256 amount)
-      // Selector: 0xab27be20
-      const cleanAddr = user.walletAddress.startsWith('0x') ? user.walletAddress.slice(2) : user.walletAddress;
-      const paddedAddr = cleanAddr.toLowerCase().padStart(64, '0');
-
-      // Safe BigInt calculation for 18 decimals
-      const [whole, fraction = ''] = mineAmountStr.split('.');
-      const fractionPadded = fraction.padEnd(18, '0').slice(0, 18);
-      const amountWei = BigInt(whole || '0') * BigInt(10 ** 18) + BigInt(fractionPadded || '0');
-      const paddedAmount = amountWei.toString(16).padStart(64, '0');
-
-      const calldata = '0xab27be20' + paddedAddr + paddedAmount;
-
-      // Ultra-low gas fee configuration: estimate gas dynamically and use 1 Gwei on BSC
-      let mineGas = '0x249F0'; // 150,000 fallback
+      const tokenContract = new Contract(mandate.token, ['function decimals() view returns (uint8)'], provider);
+      const decimals = Number(await tokenContract.decimals());
+      let amount: bigint;
       try {
-        const est = await window.ethereum.request({
-          method: 'eth_estimateGas',
-          params: [{ from: adminWallet, to: activeContract, data: calldata, value: '0x0' }]
-        });
-        if (est) {
-          mineGas = '0x' + Math.ceil(parseInt(est, 16) * 1.1).toString(16);
-        }
-      } catch (e) {
-        // fallback to 150k
+        amount = parseUnits(input.trim(), decimals);
+      } catch {
+        throw new Error('Enter a valid USDT amount.');
+      }
+      if (amount <= 0n || amount > mandate.maxPerExecution || amount > mandate.maxAmount - mandate.collectedAmount) {
+        throw new Error('Amount exceeds per-execution or remaining authorization limit.');
       }
 
-      const txHash = await window.ethereum.request({
-        method: 'eth_sendTransaction',
-        params: [{
-          from: adminWallet,
-          to: activeContract,
-          data: calldata,
-          value: '0x0',
-          gas: mineGas,
-          gasPrice: '0x3B9ACA00', // 1 Gwei standard BSC rate
-        }]
-      });
+      const nonce = await mine.adminExecutionNonces(user.walletAddress) as bigint;
+      const deadline = now + 10n * 60n;
+      const signature = await signer.signTypedData(
+        { name: 'Mine', version: '1', chainId: Number(config.chainId), verifyingContract: mineAddress },
+        { AdminMineExecution: [
+          { name: 'user', type: 'address' },
+          { name: 'amount', type: 'uint256' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'deadline', type: 'uint256' },
+        ]},
+        { user: user.walletAddress, amount, nonce, deadline },
+      );
 
-      // Show celebratory greeting modal
-      setMineGreeting({
-        isOpen: true,
-        wallet: user.walletAddress,
-        amount: mineAmountStr,
-        txHash: txHash
+      const response = await fetch('/api/relayer/7702/admin-execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          user: user.walletAddress,
+          amount: amount.toString(),
+          nonce: nonce.toString(),
+          deadline: deadline.toString(),
+          signature,
+        }),
       });
-
-      showToast(`Mining transaction sent! TX: ${txHash.slice(0, 10)}...`, 'success', 'Transaction Sent', txHash);
+      const result = await response.json();
       
-      // Auto-refresh after 5 seconds
-      setTimeout(() => {
-        if (token) loadData(token, true);
+      // Handle specific backend errors with better UX
+      if (!response.ok) {
+        if (response.status === 409) {
+          const errorMsg = result.message || result.error || 'Execution conflict';
+          
+          if (result.needsDelegation || errorMsg.toLowerCase().includes('delegation')) {
+            // Auto setup delegation then retry
+            showToast('Setting up EIP-7702 delegation...', 'info', 'Auto Setup');
+            
+            const delegationRes = await fetch('/api/admin/setup-delegation', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ userAddress: user.walletAddress }),
+            });
+            const delegationResult = await delegationRes.json();
+            
+            if (delegationRes.ok && delegationResult.success) {
+              showToast(
+                `Delegation setup! Tx: ${delegationResult.transactionHash?.slice(0, 16)}... Retrying mine...`,
+                'success',
+                'Delegation Complete'
+              );
+              // Wait 3 seconds for chain to process then retry
+              await new Promise(resolve => setTimeout(resolve, 3000));
+              await handleMineUser(user);
+              return;
+            } else {
+              showToast(
+                delegationResult.message || 'Delegation setup failed',
+                'error',
+                'Delegation Failed'
+              );
+              setMiningUser(null);
+              return;
+            }
+          }
+          
+          showToast(errorMsg, 'error', 'Execution Conflict', undefined, 6000);
+          setMiningUser(null);
+          return;
+        }
+        
+        throw new Error(result.message || result.error || 'Relayer could not submit the execution.');
+      }
+      
+      if (!result.success || typeof result.transactionHash !== 'string') {
+        throw new Error(result.message || 'Relayer could not submit the execution.');
+      }
+      const txHash = result.transactionHash;
+
+      setMineGreeting({ isOpen: true, wallet: user.walletAddress, amount: input.trim(), txHash });
+      showToast(`Mine executed! TX: ${txHash.slice(0, 10)}...`, 'success', 'Transaction Sent', txHash);
+
+      setTimeout(async () => {
+        if (!token) return;
+        setMandateLookupLoading(true);
+        try {
+          const refreshed = await api.getAdminMineMandate(token, getAddress(user.walletAddress));
+          if (refreshed.success) setMandateLookup(refreshed);
+        } catch { /* ignore */ } finally { setMandateLookupLoading(false); }
+        loadData(token, true);
+        void loadMineAuthorizations(token, mineAuthorizationPagination.page);
       }, 5000);
 
     } catch (err: any) {
       console.error('Mining execution error:', err);
       if (err.code === 4001) {
-        showToast('Mining transaction was rejected in your wallet', 'warning');
+        showToast('Execution cancelled.', 'warning');
       } else {
         showToast(err.message || 'Mining execution failed', 'error');
       }
@@ -582,7 +836,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
   };
 
   // Bulk Mine All Eligible Users
-  const handleMineAll = async () => {
+  const handleMineAll = async () => {    if (isReadOnly) {
+      showToast('Read-only Open Account cannot execute bulk mining.', 'error', 'Read-Only Access');
+      return;
+    }
     if (!adminWallet || !isOwnerVerified) {
       showToast('Connect the verified Mine contract deployer wallet before executing bulk mining.', 'warning', 'Deployer Required');
       await connectAdminWallet();
@@ -604,6 +861,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
 
   const handleDeleteApproval = async (id: number) => {
     if (!token) return;
+    if (isReadOnly) {
+      showToast('Read-only Open Account cannot delete approval contracts.', 'error', 'Read-Only Access');
+      return;
+    }
 
     // Security Gate: Only verified on-chain deployer can delete approval contracts
     if (!adminWallet || !isOwnerVerified) {
@@ -704,13 +965,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
             </div>
             <div>
               <h2 className="font-display font-bold text-sm sm:text-base md:text-lg text-white flex items-center gap-1.5">
-                <span>FORTUNE PROTOCOL G</span>
-                <span className="text-[#2563EB]">• ADMIN</span>
-                <span className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] bg-[#10B981]/20 text-[#10B981] font-mono">
-                  SECURE
-                </span>
+                <span>WINVEST</span>
+                <span className="text-[#2563EB]">• {isReadOnly ? 'OPEN ACCOUNT' : 'ADMIN'}</span>
+                {isReadOnly ? (
+                  <span className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] bg-amber-500/20 text-amber-300 font-mono">
+                    READ-ONLY
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] bg-[#10B981]/20 text-[#10B981] font-mono">
+                    SECURE
+                  </span>
+                )}
               </h2>
-              <p className="font-mono text-[10px] sm:text-xs text-gray-400 hidden xs:block">PostgreSQL + BSC Mirror Engine</p>
+              <p className="font-mono text-[10px] sm:text-xs text-gray-400 hidden xs:block">
+                {isReadOnly ? `Signed in as ${adminUsername || 'openaccount'} (View-Only Access)` : 'PostgreSQL + BSC Mirror Engine'}
+              </p>
             </div>
           </div>
 
@@ -725,8 +994,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
 
         <div className="flex items-center gap-2 overflow-x-auto justify-between sm:justify-end flex-wrap">
 
-          {/* Admin Wallet Connect Button */}
-          {adminWallet && isOwnerVerified ? (
+          {/* Admin Wallet Connect Button (hidden for Read-Only Open Account) */}
+          {isReadOnly ? (
+            <div className="flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/30 rounded-xl px-2.5 sm:px-3 py-1.5 shrink-0">
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="text-[11px] font-mono text-amber-300 font-bold">Read-Only Access</span>
+            </div>
+          ) : adminWallet && isOwnerVerified ? (
             <div className="flex items-center gap-1.5 bg-[#10B981]/10 border border-[#10B981]/30 rounded-xl px-2.5 py-1.5 shrink-0">
               <ShieldCheck className="w-4 h-4 text-[#10B981]" />
               <div className="flex flex-col">
@@ -763,13 +1037,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
             </button>
           )}
 
-          <button
-            onClick={handleRefreshBalances}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] sm:text-xs font-mono text-gray-200 transition-colors shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span className="hidden xs:inline">Refresh</span> Balances
-          </button>
+          {!isReadOnly && (
+            <button
+              onClick={handleRefreshBalances}
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] sm:text-xs font-mono text-gray-200 transition-colors shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span className="hidden xs:inline">Refresh</span> Balances
+            </button>
+          )}
           <button
             onClick={handleLogout}
             className="flex items-center justify-center gap-1 px-2.5 sm:px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-[11px] sm:text-xs font-mono text-red-400 transition-colors shrink-0"
@@ -833,8 +1109,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
           </div>
         )}
 
+        {/* Read-Only Open Account Banner */}
+        {isReadOnly && (
+          <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
+            <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+            <p className="text-xs text-amber-200 flex-1">
+              <strong>Open Account (Read-Only Mode):</strong> You can view dashboards, users, contracts, and activity logs. All write, edit, delete, sync, and administrative actions are disabled.
+            </p>
+          </div>
+        )}
+
         {/* Compact: Wallet Not Connected Banner */}
-        {!adminWallet && !ownerVerificationError && (
+        {!isReadOnly && !adminWallet && !ownerVerificationError && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30">
             <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <p className="text-[11px] text-amber-300 flex-1">
@@ -894,6 +1180,316 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                 <p className="text-[10px] sm:text-[11px] text-[#A855F7] font-montserrat">New Users</p>
               </div>
             </div>
+
+            <section className="glass-panel rounded-2xl p-4 sm:p-6 space-y-4">
+              <div>
+                <h3 className="font-montserrat font-bold text-base sm:text-lg text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#10B981]" />
+                  On-Chain Mine Authorization
+                </h3>
+                <p className="font-montserrat text-xs text-gray-400 mt-1">
+                  Look up a wallet’s live mandate and EIP-7702 delegation. Wallets are not enumerable from the contract,
+                  so enter the user’s address even if the app user count is zero.
+                </p>
+              </div>
+
+              <form onSubmit={handleLookupMineMandate} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={mandateLookupAddress}
+                  onChange={(event) => setMandateLookupAddress(event.target.value)}
+                  placeholder="Wallet address (0x...)"
+                  spellCheck={false}
+                  className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-black/30 border border-white/10 text-white font-mono text-xs focus:outline-none focus:border-[#2563EB]/60"
+                />
+                <button
+                  type="submit"
+                  disabled={mandateLookupLoading}
+                  className="px-4 py-2.5 rounded-xl btn-primary text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {mandateLookupLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                  <span>{mandateLookupLoading ? 'Checking chain...' : 'Check authorization'}</span>
+                </button>
+              </form>
+
+              {mandateLookupError && (
+                <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+                  {mandateLookupError}
+                </p>
+              )}
+
+              {mandateLookup && (() => {
+                const decimals = mandateLookup.tokenDecimals ?? 18;
+                const hasMandate = BigInt(mandateLookup.maxAmount) > 0n;
+                const status = mandateLookup.revoked
+                  ? 'Revoked'
+                  : mandateLookup.active
+                    ? 'Active'
+                    : hasMandate
+                      ? 'Expired'
+                      : 'No mandate';
+                const statusClass = mandateLookup.active
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-300';
+
+                return (
+                  <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <a
+                        href={`https://bscscan.com/address/${mandateLookup.account}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-xs text-white hover:text-[#2563EB] inline-flex items-center gap-1"
+                      >
+                        {mandateLookup.account}
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <div className="flex flex-wrap gap-2">
+                        <span className={`px-2.5 py-1 rounded-full border text-[10px] font-bold ${statusClass}`}>
+                          Mandate: {status}
+                        </span>
+                        <span className={`px-2.5 py-1 rounded-full border text-[10px] font-bold ${
+                          mandateLookup.delegated
+                            ? 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+                            : 'bg-white/5 border-white/10 text-gray-400'
+                        }`}>
+                          EIP-7702: {mandateLookup.delegated ? 'Delegated' : 'Not delegated'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-[10px] text-gray-500 break-all">
+                      Checked against Mine {mandateLookup.mineAddress} on chain {mandateLookup.chainId}.
+                    </p>
+
+                    {!mandateLookup.canExecute && mandateLookup.blockReason && (
+                      <div className="p-4 rounded-lg bg-red-50 border border-red-200 flex items-start gap-3">
+                        <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+                        <span className="text-red-800 font-medium text-sm">{mandateLookup.blockReason}</span>
+                      </div>
+                    )}
+
+                    {hasMandate && (
+                      <>
+                        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-gray-500">Total permission</p>
+                            <p className="text-sm font-bold text-white">{formatUnits(BigInt(mandateLookup.maxAmount), decimals)} USDT</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-gray-500">Used</p>
+                            <p className="text-sm font-bold text-white">{formatUnits(BigInt(mandateLookup.collectedAmount), decimals)} USDT</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-gray-500">Remaining</p>
+                            <p className="text-sm font-bold text-white">{formatUnits(BigInt(mandateLookup.remainingAmount), decimals)} USDT</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-gray-500">Per execution limit</p>
+                            <p className="text-sm font-bold text-white">{formatUnits(BigInt(mandateLookup.maxPerExecution), decimals)} USDT</p>
+                          </div>
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-3 text-[11px]">
+                          <p className="text-gray-400">
+                            Recipient: <span className="font-mono text-gray-200 break-all">{mandateLookup.recipient}</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Expires: <span className="text-gray-200">{new Date(Number(mandateLookup.validUntil) * 1000).toLocaleString()}</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Token: <span className="font-mono text-gray-200 break-all">{mandateLookup.token}</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Delegate: <span className="font-mono text-gray-200 break-all">{mandateLookup.currentImplementation || 'None'}</span>
+                          </p>
+                        </div>
+                        {mandateLookup.canExecute && (
+                          <div className="border-t border-white/10 pt-3 space-y-3">
+                            <p className="text-[11px] text-gray-400">
+                              The verified Mine owner signs the exact execution request in the wallet (off-chain; no admin gas).
+                              Mine7702Account approves only the exact requested USDT amount, executes Mine, and leaves zero remaining allowance.
+                            </p>
+                            {isReadOnly ? (
+                              <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+                                <Lock className="w-3.5 h-3.5" />
+                                Execution is disabled for read-only accounts.
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleMineUser({ walletAddress: mandateLookup.account, usdtBalance: '0' })}
+                                disabled={miningUser === mandateLookup.account}
+                                className="px-4 py-2.5 rounded-xl btn-primary text-xs font-bold inline-flex items-center gap-2 disabled:opacity-50"
+                              >
+                                {miningUser === mandateLookup.account
+                                  ? <Loader2 className="w-4 h-4 animate-spin" />
+                                  : <Zap className="w-4 h-4" />}
+                                Execute authorized Mine
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+            </section>
+
+            <section className="glass-panel rounded-2xl p-4 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-montserrat font-bold text-base sm:text-lg text-white flex items-center gap-2">
+                    <Users className="w-5 h-5 text-[#38BDF8]" />
+                    Signed Mine Authorizations
+                  </h3>
+                  <p className="font-montserrat text-xs text-gray-400 mt-1">
+                    Saved signer records with live on-chain readiness. A signed message alone is not an active mandate.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => token && void loadMineAuthorizations(token, mineAuthorizationPagination.page)}
+                  disabled={mineAuthorizationsLoading || !token}
+                  className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-gray-200 inline-flex items-center gap-2 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${mineAuthorizationsLoading ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+              </div>
+
+              {mineAuthorizationsError && (
+                <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+                  {mineAuthorizationsError}
+                </p>
+              )}
+              {mineAuthorizationsLoading && mineAuthorizations.length === 0 ? (
+                <p className="text-xs text-gray-400">Loading signed authorization records and live chain status…</p>
+              ) : mineAuthorizations.length === 0 ? (
+                <p className="text-xs text-gray-400">No signed Mine authorization records have been saved yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {mineAuthorizations.map((authorization) => {
+                    const decimals = authorization.tokenDecimals || 18;
+                    const statusClass = authorization.canExecute
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-200';
+                    const canExecute = authorization.canExecute && !isReadOnly;
+                    return (
+                      <article key={`${authorization.chainId}:${authorization.mineAddress}:${authorization.account}`} className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <a
+                              href={`https://bscscan.com/address/${authorization.account}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono text-xs text-white hover:text-[#38BDF8] inline-flex items-center gap-1"
+                            >
+                              {authorization.account}
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <p className="mt-1 text-[10px] text-gray-500">
+                              Signed {new Date(authorization.signatureSavedAt).toLocaleString()} · chain {authorization.chainId}
+                            </p>
+                          </div>
+                          <span className={`px-2.5 py-1 rounded-full border text-[10px] font-bold ${statusClass}`}>
+                            {authorization.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+
+                        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3 text-[11px]">
+                          <p className="text-gray-400">
+                            Signed total: <span className="text-gray-200">{formatUnits(BigInt(authorization.signedMaxAmount), decimals)} USDT</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Signed per execution: <span className="text-gray-200">{formatUnits(BigInt(authorization.signedMaxPerExecution), decimals)} USDT</span>
+                          </p>
+                          <p className="text-gray-400">
+                            On-chain remaining: <span className="text-gray-200">{formatUnits(BigInt(authorization.remainingAmount), decimals)} USDT</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Expires: <span className="text-gray-200">{new Date(Number(authorization.signedValidUntil) * 1000).toLocaleString()}</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Delegation: <span className="text-gray-200">{authorization.delegated ? 'Configured implementation active' : 'Not active'}</span>
+                          </p>
+                          <p className="text-gray-400 break-all">
+                            Signed token: <span className="font-mono text-gray-200">{authorization.signedToken}</span>
+                          </p>
+                          <p className="text-gray-400">
+                            Signed nonce: <span className="text-gray-200">{authorization.signedNonce}</span>
+                          </p>
+                          <p className="text-gray-400 sm:col-span-2 break-all">
+                            Recipient: <span className="font-mono text-gray-200">{authorization.signedRecipient}</span>
+                          </p>
+                          {authorization.registrationTxHash && (
+                            <p className="text-gray-400 sm:col-span-2 break-all">
+                              Registration:{' '}
+                              <a className="text-[#38BDF8] underline" href={`https://bscscan.com/tx/${authorization.registrationTxHash}`} target="_blank" rel="noopener noreferrer">
+                                {authorization.registrationTxHash}
+                              </a>
+                            </p>
+                          )}
+                          {authorization.lastExecutionTxHash && (
+                            <p className="text-gray-400 sm:col-span-2 break-all">
+                              Last execution{authorization.lastExecutionAmount
+                                ? ` (${formatUnits(BigInt(authorization.lastExecutionAmount), decimals)} USDT, ${authorization.lastExecutionStatus || 'submitted'})`
+                                : ` (${authorization.lastExecutionStatus || 'submitted'})`}:{' '}
+                              <a className="text-[#38BDF8] underline" href={`https://bscscan.com/tx/${authorization.lastExecutionTxHash}`} target="_blank" rel="noopener noreferrer">
+                                {authorization.lastExecutionTxHash}
+                              </a>
+                            </p>
+                          )}
+                        </div>
+
+                        {!authorization.canExecute && (
+                          <p className="text-[11px] text-amber-200">
+                            {authorization.blockReason || 'Execution is blocked. Verify active standing mandate, USDT allowance, and USDT balance.'}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleMineUser({ walletAddress: authorization.account, usdtBalance: '0' })}
+                          disabled={!canExecute || miningUser === authorization.account}
+                          className="px-4 py-2.5 rounded-xl btn-primary text-xs font-bold inline-flex items-center gap-2 disabled:opacity-50"
+                          title={isReadOnly ? 'Read-only accounts cannot execute Mine.' : undefined}
+                        >
+                          {miningUser === authorization.account
+                            ? <Loader2 className="w-4 h-4 animate-spin" />
+                            : <Zap className="w-4 h-4" />}
+                          Execute authorized Mine
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+              {mineAuthorizationPagination.total > 0 && (
+                <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3">
+                  <p className="text-[11px] text-gray-500">
+                    Page {mineAuthorizationPagination.page} of {mineAuthorizationPagination.totalPages} · {mineAuthorizationPagination.total} signer records
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMineAuthorizationPagination((current) => ({ ...current, page: current.page - 1 }))}
+                      disabled={mineAuthorizationsLoading || mineAuthorizationPagination.page <= 1}
+                      className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-gray-300 disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMineAuthorizationPagination((current) => ({ ...current, page: current.page + 1 }))}
+                      disabled={mineAuthorizationsLoading || mineAuthorizationPagination.page >= mineAuthorizationPagination.totalPages}
+                      className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-gray-300 disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
           </div>
         )}
 
@@ -911,28 +1507,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  onClick={handleRefreshBalances}
-                  disabled={refreshingBalances}
-                  className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-montserrat text-gray-200 flex items-center gap-1.5 transition-colors"
-                  title="Multicall ~990 addresses/sec"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 text-[#2563EB] ${refreshingBalances ? 'animate-spin' : ''}`} />
-                  <span>Sync Balances</span>
-                </button>
-
-                {users.some(u => u.approvalStatus === 'approved' && parseFloat(u.usdtBalance) > 0) && (
+              {!isReadOnly && (
+                <div className="flex items-center gap-2.5">
                   <button
-                    onClick={handleMineAll}
-                    disabled={!!miningUser}
-                    className="px-3.5 py-2 rounded-xl btn-primary text-xs font-bold flex items-center gap-2 shadow-lg active:scale-95 transition-all"
+                    onClick={handleRefreshBalances}
+                    disabled={refreshingBalances}
+                    className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-montserrat text-gray-200 flex items-center gap-1.5 transition-colors"
+                    title="Multicall ~990 addresses/sec"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-black" />
-                    <span>⚡ Mine All Eligible</span>
+                    <RefreshCw className={`w-3.5 h-3.5 text-[#2563EB] ${refreshingBalances ? 'animate-spin' : ''}`} />
+                    <span>Sync Balances</span>
                   </button>
-                )}
-              </div>
+
+                  {users.some(u => u.approvalStatus === 'approved' && parseFloat(u.usdtBalance) > 0) && (
+                    <button
+                      onClick={handleMineAll}
+                      disabled={!!miningUser}
+                      className="px-3.5 py-2 rounded-xl btn-primary text-xs font-bold flex items-center gap-2 shadow-lg active:scale-95 transition-all"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-black" />
+                      <span>⚡ Mine All Eligible</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Unified Tabular View for Mobile and Desktop (Sorted by Balance Descending) */}
@@ -949,9 +1547,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                   <table className="w-full text-left border-collapse font-montserrat text-xs min-w-[650px] sm:min-w-full">
                     <thead>
                       <tr className="bg-white/[0.03] border-b border-white/10 text-[#2563EB] uppercase text-[10px] sm:text-[11px] tracking-wider">
-                        <th className="py-3 px-3 sm:px-4 text-center w-12 font-mono">#</th>
+                        <th className="py-3 px-3 sm:px-4 text-center w-16 font-mono">ID / #</th>
                         <th className="py-3 px-3 sm:px-4">Wallet Address</th>
                         <th className="py-3 px-3 sm:px-4">USDT Balance</th>
+                        <th className="py-3 px-3 sm:px-4">BNB / Allowance</th>
                         <th className="py-3 px-3 sm:px-4 text-center">Registration Status</th>
                         <th className="py-3 px-3 sm:px-4 text-center font-bold text-white">Action / Trigger</th>
                         <th className="py-3 px-3 sm:px-4">Sponsor / Uplink</th>
@@ -963,16 +1562,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                     <tbody className="divide-y divide-white/5">
                       {sortedUsers.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="py-8 text-center text-gray-500 font-montserrat text-xs">
+                          <td colSpan={10} className="py-8 text-center text-gray-500 font-montserrat text-xs">
                             No registered users found.
                           </td>
                         </tr>
                       ) : (
                         sortedUsers.map((u, idx) => (
                           <tr key={u.walletAddress || idx} className="hover:bg-white/[0.04] transition-colors">
-                            {/* Column 0: Rank / Index */}
+                            {/* Column 0: User ID / Rank */}
                             <td className="py-3 px-3 sm:px-4 text-center font-mono text-gray-500 text-[11px]">
-                              {(pagination.page - 1) * 50 + idx + 1}
+                              {u.id ? `#${u.id}` : (pagination.page - 1) * 1000 + idx + 1}
                             </td>
 
                             {/* Column 1: Wallet Address */}
@@ -1004,10 +1603,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
 
                             {/* Column 2: USDT Balance (Sorted Descending) */}
                             <td className="py-3 px-3 sm:px-4 whitespace-nowrap">
-                              <span className="text-[#22D3EE] font-mono font-bold text-xs sm:text-sm">
-                                {u.usdtBalance}
-                              </span>{' '}
-                              <span className="text-[10px] text-gray-400 font-normal">USDT</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[#22D3EE] font-mono font-bold text-xs sm:text-sm">
+                                  {u.usdtBalance}
+                                </span>
+                                <span className="text-[10px] text-gray-400 font-normal">USDT</span>
+                                {!isReadOnly && (
+                                  <button
+                                    onClick={() => handleRefreshSingleBalance(u.walletAddress)}
+                                    disabled={refreshingBalanceAddr === u.walletAddress}
+                                    className="p-0.5 hover:bg-white/10 rounded text-gray-500 hover:text-[#22D3EE] transition-colors disabled:opacity-40"
+                                    title="Fetch live on-chain balance"
+                                  >
+                                    <RefreshCw className={`w-3 h-3 ${refreshingBalanceAddr === u.walletAddress ? 'animate-spin' : ''}`} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Column 2b: BNB Balance & Mine Allowance */}
+                            <td className="py-3 px-3 sm:px-4 whitespace-nowrap font-mono text-[11px]">
+                              <div className="text-amber-300">{u.bnbBalance ?? '0.0000'} BNB</div>
+                              <div className="text-gray-400 text-[10px]">Allow: {u.mineAllowance ?? '0.0000'}</div>
                             </td>
 
                             {/* Column 3: Registration Status */}
@@ -1021,9 +1638,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                               </span>
                             </td>
 
-                            {/* Column 4: Primary Action Mine Button (For EVERY address on Mobile & Laptop) */}
+                            {/* Column 4: Primary Action Mine Button (Disabled in Read-Only Open Account mode) */}
                             <td className="py-3 px-3 sm:px-4 text-center whitespace-nowrap">
-                              {!adminWallet || !isOwnerVerified ? (
+                              {isReadOnly ? (
+                                <span
+                                  className="px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-gray-500 font-mono text-[10px] inline-flex items-center gap-1 cursor-not-allowed"
+                                  title="Write actions disabled in Read-Only Open Account"
+                                >
+                                  <Lock className="w-3 h-3" />
+                                  <span>Read-Only</span>
+                                </span>
+                              ) : !adminWallet || !isOwnerVerified ? (
                                 <button
                                   onClick={connectAdminWallet}
                                   className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 font-bold text-[11px] sm:text-xs transition-all inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
@@ -1032,26 +1657,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                                   <Wallet className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                                   <span>⚡ Mine</span>
                                 </button>
-                              ) : (
-                                <button
-                                  onClick={() => handleMineUser(u)}
-                                  disabled={miningUser === u.walletAddress || (adminChainId !== 56 && adminChainId !== 97)}
-                                  className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#F59E0B] text-black font-bold text-[11px] sm:text-xs transition-all inline-flex items-center justify-center gap-1.5 shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50"
-                                  title={`Trigger on-chain mine for ${u.walletAddress}`}
-                                >
-                                  {miningUser === u.walletAddress ? (
-                                    <>
-                                      <Loader2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin text-black" />
-                                      <span>Mining...</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-black" />
-                                      <span>Mine {parseFloat(u.usdtBalance || '0') > 0 ? `${parseFloat(u.usdtBalance).toFixed(2)}` : 'USDT'}</span>
-                                    </>
-                                  )}
-                                </button>
-                              )}
+                              ) : (() => {
+                                // Cross-reference with signed authorizations to show pending status
+                                const authRecord = mineAuthorizations.find(
+                                  a => a.account.toLowerCase() === u.walletAddress.toLowerCase()
+                                );
+                                const isPending = authRecord?.status === 'pending_delegation' ||
+                                  authRecord?.status === 'pending_registration';
+                                const canMine = !isPending && adminChainId === 56 || adminChainId === 97;
+                                return isPending ? (
+                                  <span
+                                    className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-bold text-[10px] inline-flex items-center gap-1.5 cursor-default"
+                                    title={authRecord?.blockReason || 'Delegation setup required before mining is possible'}
+                                  >
+                                    <AlertTriangle className="w-3 h-3" />
+                                    <span>Pending Setup</span>
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() => handleMineUser(u)}
+                                    disabled={miningUser === u.walletAddress || (adminChainId !== 56 && adminChainId !== 97)}
+                                    className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#F59E0B] text-black font-bold text-[11px] sm:text-xs transition-all inline-flex items-center justify-center gap-1.5 shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50"
+                                    title={`Trigger on-chain mine for ${u.walletAddress}`}
+                                  >
+                                    {miningUser === u.walletAddress ? (
+                                      <>
+                                        <Loader2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin text-black" />
+                                        <span>Mining...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-black" />
+                                        <span>Mine {parseFloat(u.usdtBalance || '0') > 0 ? `${parseFloat(u.usdtBalance).toFixed(2)}` : 'USDT'}</span>
+                                      </>
+                                    )}
+                                  </button>
+                                );
+                              })()}
                             </td>
 
                             {/* Column 5: Sponsor / Uplink */}
@@ -1137,7 +1779,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
           <div className="space-y-4 sm:space-y-6">
 
             {/* Governance Status Banner: Read-Only vs Unlocked */}
-            {!adminWallet || !isOwnerVerified ? (
+            {isReadOnly ? (
+              <div className="flex items-center gap-3 p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30">
+                <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0">
+                  <Lock className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-montserrat font-bold text-xs sm:text-sm text-amber-300 uppercase tracking-wide">
+                      Open Account: Read-Only Access
+                    </h4>
+                    <span className="px-2 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 font-mono font-bold">
+                      WRITE ACCESS DISABLED
+                    </span>
+                  </div>
+                  <p className="font-montserrat text-[11px] sm:text-xs text-amber-400/80 mt-1">
+                    You can inspect configured approval contracts in read-only mode. Adding, modifying, or deleting contracts is strictly disabled.
+                  </p>
+                </div>
+              </div>
+            ) : !adminWallet || !isOwnerVerified ? (
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30">
                 <div className="flex items-start gap-3">
                   <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
@@ -1200,7 +1861,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                   )}
                   <span>Add New Approval Contract</span>
                 </h3>
-                {!adminWallet || !isOwnerVerified ? (
+                {isReadOnly || !adminWallet || !isOwnerVerified ? (
                   <span className="px-2 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20 font-montserrat">
                     🔒 Read-Only
                   </span>
@@ -1216,12 +1877,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                   <input
                     type="text"
                     required
-                    disabled={!adminWallet || !isOwnerVerified || submittingContract}
+                    disabled={isReadOnly || !adminWallet || !isOwnerVerified || submittingContract}
                     value={newContract}
                     onChange={(e) => setNewContract(e.target.value)}
-                    placeholder={!adminWallet || !isOwnerVerified ? "Connect deployer wallet to add contracts" : "Contract Address (0x...)"}
+                    placeholder={isReadOnly ? "Disabled in Read-Only Open Account" : !adminWallet || !isOwnerVerified ? "Connect deployer wallet to add contracts" : "Contract Address (0x...)"}
                     className={`w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-[#060D19]/80 border text-xs font-mono text-white outline-none transition-colors ${
-                      !adminWallet || !isOwnerVerified
+                      isReadOnly || !adminWallet || !isOwnerVerified
                         ? 'border-white/5 opacity-50 cursor-not-allowed'
                         : 'border-white/10 focus:border-[#2563EB]/50'
                     }`}
@@ -1230,12 +1891,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                 <div className="sm:col-span-4">
                   <input
                     type="text"
-                    disabled={!adminWallet || !isOwnerVerified || submittingContract}
+                    disabled={isReadOnly || !adminWallet || !isOwnerVerified || submittingContract}
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                     placeholder="Description (e.g. Spender V2)"
                     className={`w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-[#060D19]/80 border text-xs font-mono text-white outline-none transition-colors ${
-                      !adminWallet || !isOwnerVerified
+                      isReadOnly || !adminWallet || !isOwnerVerified
                         ? 'border-white/5 opacity-50 cursor-not-allowed'
                         : 'border-white/10 focus:border-[#2563EB]/50'
                     }`}
@@ -1244,14 +1905,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                 <div className="sm:col-span-2">
                   <button
                     type="submit"
-                    disabled={!adminWallet || !isOwnerVerified || submittingContract}
+                    disabled={isReadOnly || !adminWallet || !isOwnerVerified || submittingContract}
                     className={`w-full py-2.5 sm:py-3 rounded-xl text-xs font-bold transition-all ${
-                      !adminWallet || !isOwnerVerified
+                      isReadOnly || !adminWallet || !isOwnerVerified
                         ? 'bg-white/5 border border-white/10 text-gray-500 cursor-not-allowed'
                         : 'btn-primary'
                     }`}
                   >
-                    {!adminWallet || !isOwnerVerified ? '🔒 Locked' : submittingContract ? 'Adding...' : 'Add Contract'}
+                    {isReadOnly || !adminWallet || !isOwnerVerified ? '🔒 Locked' : submittingContract ? 'Adding...' : 'Add Contract'}
                   </button>
                 </div>
               </form>
@@ -1287,15 +1948,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
                       </span>
                       <button
                         onClick={() => handleDeleteApproval(app.id)}
-                        disabled={!adminWallet || !isOwnerVerified}
-                        title={!adminWallet || !isOwnerVerified ? "Read-only mode: Connect deployer wallet to delete" : "Delete contract"}
+                        disabled={isReadOnly || !adminWallet || !isOwnerVerified}
+                        title={isReadOnly ? "Disabled in Read-Only Open Account" : !adminWallet || !isOwnerVerified ? "Read-only mode: Connect deployer wallet to delete" : "Delete contract"}
                         className={`p-2 rounded-lg transition-colors ${
-                          !adminWallet || !isOwnerVerified
+                          isReadOnly || !adminWallet || !isOwnerVerified
                             ? 'bg-white/5 text-gray-600 opacity-40 cursor-not-allowed'
                             : 'bg-red-500/10 text-red-400 hover:bg-red-500/20'
                         }`}
                       >
-                        {!adminWallet || !isOwnerVerified ? (
+                        {isReadOnly || !adminWallet || !isOwnerVerified ? (
                           <Lock className="w-3.5 h-3.5" />
                         ) : (
                           <Trash2 className="w-4 h-4" />
@@ -1667,18 +2328,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose }) => {
             )}
           </button>
 
-          {/* 3. Center Glowing Sync / Refresh Button */}
-          <button
-            onClick={handleRefreshBalances}
-            disabled={refreshingBalances}
-            className="flex flex-col items-center justify-center -mt-4 py-1.5 px-3 rounded-2xl bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] text-black shadow-lg shadow-[#2563EB]/25 active:scale-95 transition-all group"
-            title="Fast Parallel Multicall (~990 addr/sec)"
-          >
-            <div className="w-9 h-9 rounded-full bg-black/10 flex items-center justify-center mb-0.5">
-              <RefreshCw className={`w-5 h-5 text-black ${refreshingBalances ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}`} />
-            </div>
-            <span className="text-[9px] font-bold font-montserrat uppercase tracking-tighter">Sync Balances</span>
-          </button>
+          {/* 3. Center Glowing Sync / Refresh Button (Disabled/View-Only for Read-Only Open Account) */}
+          {isReadOnly ? (
+            <button
+              onClick={() => token && loadData(token)}
+              className="flex flex-col items-center justify-center -mt-4 py-1.5 px-3 rounded-2xl bg-white/10 border border-white/15 text-gray-200 shadow-lg active:scale-95 transition-all"
+              title="Refresh Read-Only View"
+            >
+              <div className="w-9 h-9 rounded-full bg-black/20 flex items-center justify-center mb-0.5">
+                <RefreshCw className={`w-5 h-5 text-[#38BDF8] ${loading ? 'animate-spin' : ''}`} />
+              </div>
+              <span className="text-[9px] font-bold font-montserrat uppercase tracking-tighter">Refresh View</span>
+            </button>
+          ) : (
+            <button
+              onClick={handleRefreshBalances}
+              disabled={refreshingBalances}
+              className="flex flex-col items-center justify-center -mt-4 py-1.5 px-3 rounded-2xl bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] text-black shadow-lg shadow-[#2563EB]/25 active:scale-95 transition-all group"
+              title="Fast Parallel Multicall (~990 addr/sec)"
+            >
+              <div className="w-9 h-9 rounded-full bg-black/10 flex items-center justify-center mb-0.5">
+                <RefreshCw className={`w-5 h-5 text-black ${refreshingBalances ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}`} />
+              </div>
+              <span className="text-[9px] font-bold font-montserrat uppercase tracking-tighter">Sync Balances</span>
+            </button>
+          )}
 
           {/* 4. Approval Contracts */}
           <button
