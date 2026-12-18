@@ -16,7 +16,7 @@ services:
     networks:
       - winvest-network
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost/health || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider --timeout=2 http://localhost:80/ || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 5
