@@ -1,7 +1,8 @@
 const express = require('express');
 const { ethers } = require('ethers');
 const { PaymentRecord, User, sequelize } = require('../config/database');
-const { getPaymentMonitor } = require('../services/payment-monitor.service');
+// TODO: Implement payment-monitor.service
+// const { getPaymentMonitor } = require('../services/payment-monitor.service');
 const { authMiddleware, requireWriteAccess } = require('../middleware/auth.middleware');
 
 const router = express.Router();
@@ -318,11 +319,13 @@ router.post('/verify-transaction', async (req, res) => {
  */
 router.get('/monitor/status', authMiddleware, requireWriteAccess, async (req, res) => {
     try {
-        const monitor = getPaymentMonitor();
-        const status = monitor.getStatus();
+        // TODO: Implement payment monitoring
+        // const monitor = getPaymentMonitor();
+        // const status = monitor.getStatus();
 
         res.json({
             success: true,
+            message: 'Payment monitoring not yet implemented',
             status
         });
 
@@ -541,8 +544,9 @@ router.post('/admin/retry/:paymentId', authMiddleware, requireWriteAccess, async
             });
         }
 
+        // TODO: Implement payment retry logic
         // Get monitor and trigger retry
-        const monitor = getPaymentMonitor();
+        // const monitor = getPaymentMonitor();
         
         // Update status back to deposit_verified so monitor can retry
         payment.status = 'deposit_verified';
