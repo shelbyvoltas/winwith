@@ -15,12 +15,12 @@ services:
       - backend
     networks:
       - winvest-network
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider --timeout=2 --header='Host: winvestwithdrawl.com' http://localhost:80/ || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
+    # healthcheck:
+    #   test: ["CMD-SHELL", "wget -q --spider --timeout=2 --header='Host: winvestwithdrawl.com' http://localhost:80/ || exit 1"]
+    #   interval: 15s
+    #   timeout: 10s
+    #   retries: 5
+    #   start_period: 60s
 
   # ── Cloudflare Tunnel — exposes nginx to winvestwithdrawl.com ────
   # NOTE: Cloudflared runs on host system (not in Docker)
