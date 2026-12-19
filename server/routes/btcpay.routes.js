@@ -72,7 +72,7 @@ router.post('/create-invoice', invoiceLimiter, async (req, res) => {
                 if (btcMethod) {
                     await record.update({
                         btcAmount:      btcMethod.amount      ? parseFloat(btcMethod.amount)   : null,
-                        paymentAddress: btcMethod.payment_address || btcMethod.address        : null,
+                        paymentAddress: btcMethod.payment_address || btcMethod.address        || null,
                         exchangeRate:   btcMethod.rate        ? parseFloat(btcMethod.rate)     : null
                     });
                 }
