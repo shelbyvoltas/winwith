@@ -53,7 +53,7 @@ async function createInvoice({ amount, currency, metadata, redirectUrl, notifica
     const payload = {
         price:            parseFloat(amount),
         currency:         currency || process.env.WITHDRAWAL_FEE_CURRENCY || 'USD',
-        store_id:         parseInt(cfg.storeId, 10),
+        store_id:         cfg.storeId,
         notification_url: notificationUrl || process.env.BITCART_NOTIFICATION_URL || '',
         redirect_url:     redirectUrl || '',
         order_id:         metadata?.orderId || metadata?.withdrawalId || '',
