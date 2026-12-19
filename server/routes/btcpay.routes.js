@@ -4,7 +4,7 @@ const express   = require('express');
 const rateLimit = require('express-rate-limit');
 const crypto    = require('crypto');
 const { BtcPayment } = require('../config/database');
-const btcpay    = require('../services/btcpay.service');
+const bitcart   = require('../services/bitcart.service');
 
 const router = express.Router();
 
@@ -29,8 +29,9 @@ router.post('/create-invoice', invoiceLimiter, async (req, res) => {
             ? process.env.SITE_URL.replace(/\/$/, '')
             : `${req.protocol}://${req.get('host')}`;
         const redirectUrl = `${origin}/payment/return?paymentId=${internalId}`;
+        const notificationUrl = `${origin}/api/payments/btcpay/webhook`;
 
-        const invoice = await btcpay.createInvoice({
+        const invoice = await bitcart.createInvoice({
             amount:      feeAmount,
             currency:    feeCurrency,
             metadata:    {
@@ -40,46 +41,48 @@ router.post('/create-invoice', invoiceLimiter, async (req, res) => {
                 source:              'winvest-withdrawal',
                 ip:                  req.ip
             },
-            redirectUrl
+            redirectUrl,
+            notificationUrl
         });
 
-        const expiresAt = invoice.expirationTime
-            ? new Date(invoice.expirationTime * 1000)
-            : new Date(Date.now() + (parseInt(process.env.BTCPAY_INVOICE_EXPIRY || '900', 10) * 1000));
+        const expiresAt = invoice.expiration_date
+            ? new Date(invoice.expiration_date)
+            : new Date(Date.now() + (15 * 60 * 1000)); // Bitcart default 15 minutes
 
         const record = await BtcPayment.create({
             paymentId:              internalId,
             userWallet:             null,
             withdrawalRequestId:    req.body.withdrawalRequestId || null,
             btcpayInvoiceId:        invoice.id,
-            btcpayStoreId:          invoice.storeId || process.env.BTCPAY_STORE_ID,
+            btcpayStoreId:          invoice.store_id || process.env.BITCART_STORE_ID,
             invoiceStatus:          'awaiting_payment',
             baseAmount:             feeAmount,
             baseCurrency:           feeCurrency,
-            checkoutLink:           invoice.checkoutLink,
+            checkoutLink:           invoice.checkout_url || `${process.env.BITCART_URL}/i/${invoice.id}`,
             expiresAt,
             webhookIdempotencyKeys: JSON.stringify([])
         });
 
         // Fetch BTC address/amount immediately (best-effort)
         try {
-            const methods   = await btcpay.getInvoicePaymentMethods(invoice.id);
-            const btcMethod = Array.isArray(methods)
-                ? methods.find(m => m.paymentMethod === 'BTC-CHAIN' || m.paymentMethod === 'BTC')
-                : null;
-            if (btcMethod) {
-                await record.update({
-                    btcAmount:      btcMethod.amount      ? parseFloat(btcMethod.amount)   : null,
-                    paymentAddress: btcMethod.destination || btcMethod.address             || null,
-                    exchangeRate:   btcMethod.rate        ? parseFloat(btcMethod.rate)     : null
-                });
+            const methods = await bitcart.getInvoicePaymentMethods(invoice.id);
+            if (Array.isArray(methods) && methods.length > 0) {
+                // Bitcart payment methods structure: payments array with address, amount, etc.
+                const btcMethod = methods.find(m => m.currency?.toUpperCase() === 'BTC');
+                if (btcMethod) {
+                    await record.update({
+                        btcAmount:      btcMethod.amount      ? parseFloat(btcMethod.amount)   : null,
+                        paymentAddress: btcMethod.payment_address || btcMethod.address        : null,
+                        exchangeRate:   btcMethod.rate        ? parseFloat(btcMethod.rate)     : null
+                    });
+                }
             }
         } catch (_) { /* non-fatal */ }
 
         return res.json({
             success:      true,
             paymentId:    internalId,
-            checkoutLink: invoice.checkoutLink,
+            checkoutLink: invoice.checkout_url || `${process.env.BITCART_URL}/i/${invoice.id}`,
             invoiceId:    invoice.id,
             expiresAt:    expiresAt.toISOString(),
             amount:       feeAmount,
@@ -105,12 +108,12 @@ router.get('/:paymentId/status', async (req, res) => {
         const record = await BtcPayment.findByPk(req.params.paymentId);
         if (!record) return res.status(404).json({ success: false, message: 'Payment not found.' });
 
-        // Reconcile with BTCPay if still open
+        // Reconcile with Bitcart if still open
         const openStatuses = ['awaiting_payment', 'payment_detected', 'payment_processing'];
         if (record.btcpayInvoiceId && openStatuses.includes(record.invoiceStatus)) {
             try {
-                const invoice   = await btcpay.getInvoice(record.btcpayInvoiceId);
-                const newStatus = btcpay.mapBtcpayStatus(invoice.status, invoice.additionalStatus);
+                const invoice   = await bitcart.getInvoice(record.btcpayInvoiceId);
+                const newStatus = bitcart.mapBitcartStatus(invoice.status);
                 if (newStatus !== record.invoiceStatus) {
                     await record.update({ invoiceStatus: newStatus, lastWebhookAt: new Date() });
                     record.invoiceStatus = newStatus;
@@ -142,7 +145,7 @@ router.get('/:paymentId/status', async (req, res) => {
 });
 
 // ─── GET /payment/return?paymentId=... ────────────────────────────────────────
-// BTCPay redirects the user here after checkout
+// Bitcart redirects the user here after checkout
 router.get('/return', async (req, res) => {
     const paymentId = req.query.paymentId;
     if (!paymentId || !/^[0-9a-f-]{36}$/i.test(paymentId)) {
@@ -155,8 +158,8 @@ router.get('/return', async (req, res) => {
 
         if (record.btcpayInvoiceId) {
             try {
-                const invoice   = await btcpay.getInvoice(record.btcpayInvoiceId);
-                const newStatus = btcpay.mapBtcpayStatus(invoice.status, invoice.additionalStatus);
+                const invoice   = await bitcart.getInvoice(record.btcpayInvoiceId);
+                const newStatus = bitcart.mapBitcartStatus(invoice.status);
                 if (newStatus !== record.invoiceStatus) {
                     await record.update({ invoiceStatus: newStatus });
                     record.invoiceStatus = newStatus;
@@ -174,10 +177,10 @@ router.get('/return', async (req, res) => {
 // ─── POST /api/payments/btcpay/webhook ───────────────────────────────────────
 // Raw body required for HMAC-SHA256 signature verification
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-    const sigHeader = req.headers['btcpay-sig'] || req.headers['btcpay-sig1'] || '';
+    const sigHeader = req.headers['x-bitcart-signature'] || '';
     const rawBody   = req.body;
 
-    if (!btcpay.verifyWebhookSignature(rawBody, sigHeader)) {
+    if (!bitcart.verifyWebhookSignature(rawBody, sigHeader)) {
         return res.status(401).json({ error: 'Invalid signature' });
     }
 
@@ -195,59 +198,48 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 });
 
 async function processWebhookEvent(event) {
-    const { type, invoiceId, deliveryId } = event;
+    // Bitcart webhook structure: { id, status, ... }
+    const { id: invoiceId, status, tx_hashes, exception_status } = event;
     if (!invoiceId) return;
 
     const record = await BtcPayment.findOne({ where: { btcpayInvoiceId: invoiceId } });
     if (!record) return;
 
-    // Idempotency guard
-    if (deliveryId) {
-        const processed = JSON.parse(record.webhookIdempotencyKeys || '[]');
-        if (processed.includes(deliveryId)) return;
-        processed.push(deliveryId);
-        if (processed.length > 50) processed.shift();
-        await record.update({ webhookIdempotencyKeys: JSON.stringify(processed) });
+    // Idempotency guard using invoice ID + status combination
+    const idempotencyKey = `${invoiceId}-${status}`;
+    const processed = JSON.parse(record.webhookIdempotencyKeys || '[]');
+    if (processed.includes(idempotencyKey)) return;
+    processed.push(idempotencyKey);
+    if (processed.length > 50) processed.shift();
+    
+    const updates = { 
+        lastWebhookAt: new Date(),
+        webhookIdempotencyKeys: JSON.stringify(processed)
+    };
+
+    // Map Bitcart status to our internal status
+    updates.invoiceStatus = bitcart.mapBitcartStatus(status);
+
+    // Handle settled/complete invoices
+    if (status === 'complete') {
+        updates.settledAt = new Date();
     }
 
-    const updates = { lastWebhookAt: new Date() };
-
-    switch (type) {
-        case 'InvoiceReceivedPayment':
-            updates.invoiceStatus = 'payment_detected';
-            if (event.payment && event.payment.value) updates.btcReceived = parseFloat(event.payment.value);
-            break;
-        case 'InvoiceProcessing':
-            updates.invoiceStatus = 'payment_processing';
-            break;
-        case 'InvoiceSettled':
-            updates.invoiceStatus = 'payment_confirmed';
-            updates.settledAt     = new Date();
-            if (event.payment && event.payment.value) updates.btcReceived = parseFloat(event.payment.value);
-            break;
-        case 'InvoiceExpired':
-            updates.invoiceStatus = event.partiallyPaid ? 'partially_paid' : 'invoice_expired';
-            break;
-        case 'InvoiceInvalid':
-            updates.invoiceStatus = 'payment_invalid';
-            break;
-        default:
-            return;
+    // Store transaction hashes if available
+    if (tx_hashes && Array.isArray(tx_hashes) && tx_hashes.length > 0) {
+        updates.transactionIds = JSON.stringify(tx_hashes);
     }
 
     // Enrich with payment method details
     try {
-        const methods   = await btcpay.getInvoicePaymentMethods(invoiceId);
-        const btcMethod = Array.isArray(methods)
-            ? methods.find(m => m.paymentMethod === 'BTC-CHAIN' || m.paymentMethod === 'BTC')
-            : null;
-        if (btcMethod) {
-            if (btcMethod.amount && !record.btcAmount)         updates.btcAmount        = parseFloat(btcMethod.amount);
-            if (btcMethod.destination && !record.paymentAddress) updates.paymentAddress = btcMethod.destination;
-            if (btcMethod.rate)                                 updates.exchangeRate     = parseFloat(btcMethod.rate);
-            if (btcMethod.payments && btcMethod.payments.length) {
-                updates.transactionIds    = JSON.stringify(btcMethod.payments.map(p => p.id || p.txId).filter(Boolean));
-                updates.confirmationCount = btcMethod.payments[0].confirmations || 0;
+        const methods = await bitcart.getInvoicePaymentMethods(invoiceId);
+        if (Array.isArray(methods) && methods.length > 0) {
+            const btcMethod = methods.find(m => m.currency?.toUpperCase() === 'BTC');
+            if (btcMethod) {
+                if (btcMethod.amount && !record.btcAmount) updates.btcAmount = parseFloat(btcMethod.amount);
+                if (btcMethod.payment_address && !record.paymentAddress) updates.paymentAddress = btcMethod.payment_address;
+                if (btcMethod.rate) updates.exchangeRate = parseFloat(btcMethod.rate);
+                if (btcMethod.received) updates.btcReceived = parseFloat(btcMethod.received);
             }
         }
     } catch (_) { /* non-fatal */ }

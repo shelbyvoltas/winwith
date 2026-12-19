@@ -158,12 +158,12 @@ router.get('/health', verifyAdminToken, async (req, res) => {
     try {
         const { sequelize } = require('../config/database');
         const { redisHealthCheck } = require('../config/redis');
-        const btcpay = require('../services/btcpay.service');
+        const bitcart = require('../services/bitcart.service');
 
-        const [dbOk, redisOk, btcpayStatus] = await Promise.allSettled([
+        const [dbOk, redisOk, bitcartStatus] = await Promise.allSettled([
             sequelize.query('SELECT 1').then(() => true),
             redisHealthCheck(),
-            btcpay.healthCheck()
+            bitcart.healthCheck()
         ]);
 
         return res.json({
@@ -171,8 +171,8 @@ router.get('/health', verifyAdminToken, async (req, res) => {
             status: {
                 database:  dbOk.value    === true  ? 'ok' : 'error',
                 redis:     redisOk.value === true  ? 'ok' : 'error',
-                btcpay:    btcpayStatus.value && btcpayStatus.value.healthy ? 'ok' : 'not_configured',
-                btcpayStore: btcpayStatus.value ? btcpayStatus.value.storeName : null
+                bitcart:   bitcartStatus.value && bitcartStatus.value.healthy ? 'ok' : 'not_configured',
+                bitcartStore: bitcartStatus.value ? bitcartStatus.value.storeName : null
             }
         });
     } catch {
