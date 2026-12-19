@@ -58,7 +58,7 @@ router.post('/create-invoice', invoiceLimiter, async (req, res) => {
             invoiceStatus:          'awaiting_payment',
             baseAmount:             feeAmount,
             baseCurrency:           feeCurrency,
-            checkoutLink:           invoice.checkout_url || `${process.env.BITCART_URL}/i/${invoice.id}`,
+            checkoutLink:           invoice.checkout_url || `${process.env.BITCART_URL}/admin/i/${invoice.id}`,
             expiresAt,
             webhookIdempotencyKeys: JSON.stringify([])
         });
@@ -82,7 +82,7 @@ router.post('/create-invoice', invoiceLimiter, async (req, res) => {
         return res.json({
             success:      true,
             paymentId:    internalId,
-            checkoutLink: invoice.checkout_url || `${process.env.BITCART_URL}/i/${invoice.id}`,
+            checkoutLink: invoice.checkout_url || `${process.env.BITCART_URL}/admin/i/${invoice.id}`,
             invoiceId:    invoice.id,
             expiresAt:    expiresAt.toISOString(),
             amount:       feeAmount,
