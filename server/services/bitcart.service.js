@@ -27,7 +27,7 @@ async function bitcartRequest(method, path, body) {
             'Authorization': `Bearer ${cfg.apiKey}`,
             'Content-Type':  'application/json'
         },
-        signal: AbortSignal.timeout(15000)
+        signal: AbortSignal.timeout(30000)
     };
     if (body) opts.body = JSON.stringify(body);
 
