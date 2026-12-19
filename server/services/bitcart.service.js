@@ -14,7 +14,7 @@ function getConfig() {
             { status: 503 }
         );
     }
-    return { url: url.replace(/\/$/, ''), apiKey, storeId, webhookSecret };
+    return { url: url.replace(/\/$/, '').replace(/\/api$/, '') + '/api', apiKey, storeId, webhookSecret };
 }
 
 async function bitcartRequest(method, path, body) {
