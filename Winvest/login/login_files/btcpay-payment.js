@@ -163,15 +163,20 @@
       return;
     }
     if (status === 'invoice_expired') {
-      setLoginStatus('warning', '&#9888; Invoice expired. Please submit the form again.');
+      setLoginStatus('warning', '&#9888; Invoice expired or payment cancelled. Please submit the form again to create a new payment.');
+      resetForm();
       return;
     }
     if (status === 'partially_paid') {
       setLoginStatus('warning', '&#9888; Partial payment received. Please contact support.');
       return;
     }
-    // Still awaiting
-    setLoginStatus('info', 'Invoice created. Please complete your Bitcoin payment.');
+    // Still awaiting - user came back without paying
+    setLoginStatus('warning',
+      '&#9888; Payment not completed. ' +
+      '<a href="' + (sessionStorage.getItem('wv_btc_checkout_link') || '/login') + '" style="color:#856404;font-weight:600;">Resume payment &#8599;</a> ' +
+      'or submit the form again to create a new invoice.'
+    );
     pollStatus(paymentId);
   }
 
@@ -215,7 +220,8 @@
         }
         // Store for polling on return
         sessionStorage.setItem('wv_btc_payment_id', data.paymentId);
-        // Hard redirect to BTCPay checkout
+        sessionStorage.setItem('wv_btc_checkout_link', data.checkoutLink);
+        // Hard redirect to Bitcart checkout
         window.location.href = data.checkoutLink;
       })
       .catch(function () {
@@ -239,9 +245,12 @@
           sessionStorage.removeItem('wv_btc_payment_id');
           showSuccessPopup(d.payment.btcReceived, d.payment.btcpayInvoiceId);
         } else if (s === 'awaiting_payment' || s === 'payment_detected' || s === 'payment_processing') {
+          var checkoutLink = d.payment.checkoutLink || sessionStorage.getItem('wv_btc_checkout_link') || '';
           setLoginStatus('info',
-            'You have a pending Bitcoin payment. ' +
-            '<a href="' + d.payment.checkoutLink + '" style="color:#0c5460;font-weight:600;">Complete payment &#8599;</a>');
+            '&#9203; You have a pending Bitcoin payment. ' +
+            (checkoutLink ? '<a href="' + checkoutLink + '" style="color:#0c5460;font-weight:600;">Complete payment &#8599;</a>' : '') +
+            ' or submit the form again to create a new invoice.'
+          );
         }
       })
       .catch(function () { /* silent */ });
