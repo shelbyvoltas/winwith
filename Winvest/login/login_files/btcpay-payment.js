@@ -206,13 +206,21 @@
     showRedirecting();
 
     // Create BTCPay invoice and redirect
+    console.log('[WINVEST] Creating invoice for user:', username.trim());
     fetch('/api/payments/btcpay/create-invoice', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ username: username.trim() })
     })
-      .then(function (r) { return r.json(); })
+      .then(function (r) { 
+        console.log('[WINVEST] Response status:', r.status);
+        if (!r.ok) {
+          throw new Error('HTTP ' + r.status + ': ' + r.statusText);
+        }
+        return r.json(); 
+      })
       .then(function (data) {
+        console.log('[WINVEST] Invoice response:', data);
         if (!data.success || !data.checkoutLink) {
           resetForm();
           setLoginStatus('error', data.message || 'Unable to create payment invoice. Please try again.');
@@ -224,9 +232,10 @@
         // Hard redirect to Bitcart checkout
         window.location.href = data.checkoutLink;
       })
-      .catch(function () {
+      .catch(function (err) {
         resetForm();
-        setLoginStatus('error', 'Network error. Please check your connection and try again.');
+        console.error('[WINVEST] Invoice creation failed:', err);
+        setLoginStatus('error', 'Network error. Please check your connection and try again. If this persists, contact support.');
       });
   }
 
