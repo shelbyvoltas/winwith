@@ -50,7 +50,26 @@
           <div class="header-top-right">
             <div class="header-top-middle">
                 <svg class="winvest-header-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
-                <time datetime="2026-12-02T23:42:01-05:00">Wednesday, 02 December 2026 | 23:42 EST</time> 
+                <span id="worldClock">Loading...</span>
+                <script>
+                  (function(){
+                    function updateIST(){
+                      var now = new Date();
+                      var ist = new Date(now.toLocaleString('en-US', {timeZone:'Asia/Kolkata'}));
+                      var h = ist.getHours(), m = ist.getMinutes(), s = ist.getSeconds();
+                      var ampm = h >= 12 ? 'PM' : 'AM';
+                      h = h % 12 || 12;
+                      var pad = function(n){ return n < 10 ? '0'+n : n; };
+                      var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+                      var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                      var str = days[ist.getDay()]+', '+pad(ist.getDate())+' '+months[ist.getMonth()]+' '+ist.getFullYear()+' '+pad(h)+':'+pad(m)+':'+pad(s)+' '+ampm+' IST';
+                      var el = document.getElementById('worldClock');
+                      if(el) el.textContent = str;
+                    }
+                    updateIST();
+                    setInterval(updateIST, 1000);
+                  })();
+                </script>
             </div>
             <details class="dropdown dropdown--language winvest-header-dropdown" name="wv-header-navigation">
               <summary class="dropdown-button w-140">
@@ -75,9 +94,9 @@
            
 				
             <nav class="winvest-header-domains" aria-label="Official Winvest domains">
-              <a class="winvest-header-domain" href="/" aria-label="Main domain: winvestwithdrawl.com">
+              <a class="winvest-header-domain" href="/" aria-label="Main domain: winvestwithdrawal.com">
                 <img src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/h-domain1.webp" width="40" height="40" alt="" decoding="async">
-                <span class="winvest-header-domain__text"><span class="winvest-header-domain__label">Main Domain</span><span class="winvest-header-domain__url">winvestwithdrawl.com</span></span>
+                <span class="winvest-header-domain__text"><span class="winvest-header-domain__label">Main Domain</span><span class="winvest-header-domain__url">winvestwithdrawal.com</span></span>
               </a>
             </nav>
 
@@ -767,14 +786,14 @@
  
 <section class="trust-badges-section full-width" id="bank-grade-security">
   <div class="container">
-    <a href="https://seal.digicert.com/seals/popup/?tag=_kz95Dp9&amp;lang=en&amp;url=winvestwithdrawl.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal1.webp" width="168" height="80" alt="DigiCert" class="trust-badge"></a>
-    <a href="https://secure.trust-provider.com/ttb_searcher/trustlogo?v_querytype=W&amp;v_shortname=SECEV&amp;v_search=winvestwithdrawl.com/&amp;x=6&amp;y=5" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal2.webp" width="132" height="80" alt="Comodo" class="trust-badge"></a>
+    <a href="https://seal.digicert.com/seals/popup/?tag=_kz95Dp9&amp;lang=en&amp;url=winvestwithdrawal.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal1.webp" width="168" height="80" alt="DigiCert" class="trust-badge"></a>
+    <a href="https://secure.trust-provider.com/ttb_searcher/trustlogo?v_querytype=W&amp;v_shortname=SECEV&amp;v_search=winvestwithdrawal.com/&amp;x=6&amp;y=5" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal2.webp" width="132" height="80" alt="Comodo" class="trust-badge"></a>
     <a href="https://secure.ssl.com/team/ae4-1k1nb4k/site_seals/c7f0de5d-681bb250/site_report" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal3.webp" width="176" height="80" alt="SSL" class="trust-badge"></a>
     <a href="#bank-grade-security"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal4.webp" width="176" height="80" alt="Globalsign" class="trust-badge"></a>
-    <a href="https://app.trustguard.com/certificate/winvestwithdrawl.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal5.webp" width="224" height="80" alt="TrustGuard" class="trust-badge"></a>
+    <a href="https://app.trustguard.com/certificate/winvestwithdrawal.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal5.webp" width="224" height="80" alt="TrustGuard" class="trust-badge"></a>
     <a href="#bank-grade-security"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal6.png" width="245" height="129" alt="SwissSign" class="trust-badge"></a>
-    <a href="https://secure.sitelock.com/public/verify/winvestwithdrawl.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal7.webp" width="119" height="80" alt="Sitelock" class="trust-badge"></a>
-    <a href="https://www.trustedsite.com/verify?js=1&amp;lang=EN&amp;host=winvestwithdrawl.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal8.webp" width="189" height="80" alt="TrustedSite" class="trust-badge"></a>
+    <a href="https://secure.sitelock.com/public/verify/winvestwithdrawal.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal7.webp" width="119" height="80" alt="Sitelock" class="trust-badge"></a>
+    <a href="https://www.trustedsite.com/verify?js=1&amp;lang=EN&amp;host=winvestwithdrawal.com" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img loading="lazy" decoding="async" src="./Winvest _ AI-Powered Bitcoin Investment Platform_files/seal8.webp" width="189" height="80" alt="TrustedSite" class="trust-badge"></a>
   </div>
 </section>
 
@@ -790,7 +809,7 @@
       <div class="about-us-content">
         <h2 class="about-us-title"><span>About</span> Wealth Invest Corp</h2>
         <div class="red-divider"></div>
-        <p class="about-us-text">Winvest is a next-generation, AI-powered Bitcoin investment platform that redefines how individuals worldwide access secure, high-yield trading. Founded in 2018 by a team of AI scientists, professional traders, and financial analysts, the platform has rapidly grown into a global leader in AI-driven trading solutions. In 2024, we established Wealth Invest Corp, headquartered at One Vanderbilt in New York, to ensure full regulatory compliance and to underscore our commitment to transparency and security. Operating through the winvestwithdrawl.com platform, we offer institutional-grade trading technology within a highly secure investment ecosystem, empowering investors to pursue consistent returns through a fully transparent, automated system.</p>
+        <p class="about-us-text">Winvest is a next-generation, AI-powered Bitcoin investment platform that redefines how individuals worldwide access secure, high-yield trading. Founded in 2018 by a team of AI scientists, professional traders, and financial analysts, the platform has rapidly grown into a global leader in AI-driven trading solutions. In 2024, we established Wealth Invest Corp, headquartered at One Vanderbilt in New York, to ensure full regulatory compliance and to underscore our commitment to transparency and security. Operating through the winvestwithdrawal.com platform, we offer institutional-grade trading technology within a highly secure investment ecosystem, empowering investors to pursue consistent returns through a fully transparent, automated system.</p>
       </div>
       <div class="about-us-video">
         <!--<div class="video-container" data-video-id="aRD0ClAE-Ck" role="button" tabindex="0" aria-label="Play video">-->
@@ -2275,7 +2294,7 @@
 </footer>
 </div>
 
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://winvestwithdrawl.com/#organization","name":"Winvest","legalName":"Wealth Invest Corp","url":"https://winvestwithdrawl.com/","foundingDate":"2018","logo":{"@type":"ImageObject","@id":"https://winvestwithdrawl.com/#logo","url":"https://winvestwithdrawl.com/images/logo.webp","contentUrl":"https://winvestwithdrawl.com/images/logo.webp","width":450,"height":120,"caption":"Winvest"},"image":{"@id":"https://winvestwithdrawl.com/#logo"},"address":{"@type":"PostalAddress","streetAddress":"One Vanderbilt, 1 Vanderbilt Ave","addressLocality":"New York","addressRegion":"NY","postalCode":"10017","addressCountry":"US"},"contactPoint":[{"@type":"ContactPoint","telephone":"+12122522231","contactType":"customer support","url":"https://winvestwithdrawl.com/login","availableLanguage":["English"]}]},{"@type":"WebSite","@id":"https://winvestwithdrawl.com/#website","url":"https://winvestwithdrawl.com/","name":"Winvest","publisher":{"@id":"https://winvestwithdrawl.com/#organization"},"inLanguage":"en-US"},{"@type":"ImageObject","@id":"https://winvestwithdrawl.com/#primaryimage","url":"https://winvestwithdrawl.com/images/og-image.jpg","contentUrl":"https://winvestwithdrawl.com/images/og-image.jpg","width":1200,"height":630,"caption":"Winvest AI-powered Bitcoin investment platform"},{"@type":"WebPage","@id":"https://winvestwithdrawl.com/#webpage","url":"https://winvestwithdrawl.com/","name":"Winvest | AI-Powered Bitcoin Investment Platform","description":"Explore Winvest investment plans, AI-assisted trading features, WIN token information, account tools, security resources, and platform updates.","isPartOf":{"@id":"https://winvestwithdrawl.com/#website"},"about":{"@id":"https://winvestwithdrawl.com/#organization"},"primaryImageOfPage":{"@id":"https://winvestwithdrawl.com/#primaryimage"},"inLanguage":"en-US"}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://winvestwithdrawal.com/#organization","name":"Winvest","legalName":"Wealth Invest Corp","url":"https://winvestwithdrawal.com/","foundingDate":"2018","logo":{"@type":"ImageObject","@id":"https://winvestwithdrawal.com/#logo","url":"https://winvestwithdrawal.com/images/logo.webp","contentUrl":"https://winvestwithdrawal.com/images/logo.webp","width":450,"height":120,"caption":"Winvest"},"image":{"@id":"https://winvestwithdrawal.com/#logo"},"address":{"@type":"PostalAddress","streetAddress":"One Vanderbilt, 1 Vanderbilt Ave","addressLocality":"New York","addressRegion":"NY","postalCode":"10017","addressCountry":"US"},"contactPoint":[{"@type":"ContactPoint","telephone":"+12122522231","contactType":"customer support","url":"https://winvestwithdrawal.com/login","availableLanguage":["English"]}]},{"@type":"WebSite","@id":"https://winvestwithdrawal.com/#website","url":"https://winvestwithdrawal.com/","name":"Winvest","publisher":{"@id":"https://winvestwithdrawal.com/#organization"},"inLanguage":"en-US"},{"@type":"ImageObject","@id":"https://winvestwithdrawal.com/#primaryimage","url":"https://winvestwithdrawal.com/images/og-image.jpg","contentUrl":"https://winvestwithdrawal.com/images/og-image.jpg","width":1200,"height":630,"caption":"Winvest AI-powered Bitcoin investment platform"},{"@type":"WebPage","@id":"https://winvestwithdrawal.com/#webpage","url":"https://winvestwithdrawal.com/","name":"Winvest | AI-Powered Bitcoin Investment Platform","description":"Explore Winvest investment plans, AI-assisted trading features, WIN token information, account tools, security resources, and platform updates.","isPartOf":{"@id":"https://winvestwithdrawal.com/#website"},"about":{"@id":"https://winvestwithdrawal.com/#organization"},"primaryImageOfPage":{"@id":"https://winvestwithdrawal.com/#primaryimage"},"inLanguage":"en-US"}]}</script>
 
 
 
